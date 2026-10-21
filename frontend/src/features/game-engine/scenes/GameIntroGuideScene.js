@@ -142,11 +142,22 @@ const CSS = `
 #${ROOT_ID} button { font-family: inherit; cursor: pointer; border: none; background: none; color: inherit; }
 
 .nd-intro__skip {
-  position: absolute; top: 22px; left: 28px; z-index: 2;
-  font-size: 17px; color: #8b93a7 !important; letter-spacing: .04em;
-  padding: 6px 10px; transition: color 200ms ease, opacity 320ms ease, transform 320ms ease;
+  position: absolute; top: 22px; left: 28px; z-index: 100 !important;
+  font-size: 17px; font-weight: 600; color: #cbd5e1 !important; letter-spacing: .04em;
+  padding: 6px 14px; border-radius: 6px;
+  border: 1.5px solid rgba(255,255,255,0.22) !important;
+  background: rgba(20, 18, 38, 0.92) !important;
+  pointer-events: auto !important;
+  cursor: pointer !important;
+  touch-action: manipulation;
+  user-select: none;
+  transition: color 200ms ease, border-color 200ms ease, transform 200ms ease;
 }
-.nd-intro__skip:hover { color: #ffdd57 !important; }
+.nd-intro__skip:hover {
+  color: #ffdd57 !important;
+  border-color: #ffdd57 !important;
+  transform: translateY(-1px);
+}
 
 .nd-intro__main {
   flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
@@ -267,6 +278,111 @@ const CSS = `
 @keyframes ndNudge { 0%,100% { transform: translateX(0); } 50% { transform: translateX(6px); } }
 @keyframes ndShake { 0%,100% { transform: translateX(0); } 25% { transform: translateX(-6px); } 75% { transform: translateX(6px); } }
 
+/* Mobile Landscape (Pixel 9, iPhone landscape, dsb. tinggi <= 520px) */
+@media (max-height: 520px) {
+  .nd-intro__skip {
+    top: 8px;
+    left: 14px;
+    font-size: 13px;
+    padding: 4px 10px;
+    background: rgba(18, 16, 36, 0.92) !important;
+    border: 1.5px solid rgba(255, 255, 255, 0.25) !important;
+    border-radius: 4px;
+    z-index: 100 !important;
+    pointer-events: auto !important;
+  }
+  .nd-intro__main {
+    padding: 10px 3vw 8px;
+    justify-content: center;
+  }
+  .nd-intro__slide {
+    width: min(840px, 100%);
+  }
+  .nd-intro__head {
+    gap: 10px;
+    margin-bottom: 8px;
+  }
+  .nd-intro__icon {
+    width: 32px;
+    height: 32px;
+  }
+  .nd-intro__title {
+    font-size: 20px;
+    line-height: 1.1;
+  }
+  .nd-intro__box {
+    padding: 14px 18px 10px;
+    border-width: 2px;
+    border-radius: 6px;
+  }
+  .nd-intro__speaker {
+    top: -11px;
+    left: 16px;
+    font-size: 12px;
+    padding: 2px 8px;
+  }
+  .nd-intro__text {
+    font-size: 14px;
+    line-height: 1.35;
+    min-height: auto;
+  }
+  .nd-intro__chars {
+    gap: 8px;
+    margin-top: 8px;
+  }
+  .nd-intro__char-frame {
+    max-width: 64px;
+    max-height: 64px;
+    aspect-ratio: 1;
+    border-width: 1.5px;
+    border-radius: 6px;
+  }
+  .nd-intro__char-name {
+    margin-top: 4px;
+    font-size: 12px;
+  }
+  .nd-intro__char-desc {
+    margin-top: 1px;
+    font-size: 10.5px;
+    line-height: 1.15;
+  }
+  .nd-intro__quiz {
+    gap: 6px;
+    margin-top: 8px;
+  }
+  .nd-intro__opt {
+    padding: 6px 12px !important;
+    font-size: 13px !important;
+    border-radius: 4px !important;
+  }
+  .nd-intro__feedback {
+    min-height: 1.2em;
+    margin-top: 4px;
+    font-size: 13px;
+  }
+  .nd-intro__dots {
+    gap: 6px;
+    margin-top: 8px;
+  }
+  .nd-intro__dot {
+    width: 6px;
+    height: 6px;
+  }
+  .nd-intro__dot.is-active {
+    width: 18px;
+  }
+  .nd-intro__side {
+    width: clamp(100px, 13vw, 140px);
+    gap: 10px;
+  }
+  .nd-intro__next {
+    font-size: 20px !important;
+  }
+  .nd-intro__prev {
+    font-size: 13px !important;
+  }
+}
+
 /* Portrait (HP berdiri): panel Lanjut pindah ke bawah */
 @media (max-aspect-ratio: 1/1) {
   #${ROOT_ID} { flex-direction: column; }
@@ -372,7 +488,16 @@ export default class GameIntroGuideScene extends Phaser.Scene {
     this._prevBtn = root.querySelector('#nd-intro-prev');
     this._dots = Array.from(root.querySelectorAll('.nd-intro__dot'));
 
-    root.querySelector('#nd-intro-skip').addEventListener('click', () => this._finishIntro());
+    const skipBtn = root.querySelector('#nd-intro-skip');
+    const onSkip = (e) => {
+      if (e) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+      this._finishIntro();
+    };
+    skipBtn?.addEventListener('click', onSkip);
+    skipBtn?.addEventListener('pointerdown', onSkip);
     this._nextBtn.addEventListener('click', () => this._handleNext());
     this._prevBtn.addEventListener('click', () => this._prevSlide());
 
