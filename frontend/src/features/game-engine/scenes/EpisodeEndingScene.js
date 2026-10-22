@@ -436,6 +436,7 @@ export default class EpisodeEndingScene extends Phaser.Scene {
 
     this.responseTexts = getEpisodeChoiceTexts(this.episodeId, this.choices);
     this.dominantEmotion = fallback.dominant;
+    this.showReportOnly = Boolean(data?.showReportOnly);
     this.emotionConfidence = totalResponses > 0 ? fallbackCount / totalResponses : 0;
     this.emotionFromAi = false;
     this._stage = 'ending';
@@ -448,6 +449,13 @@ export default class EpisodeEndingScene extends Phaser.Scene {
   create() {
     const { width, height } = syncGameSizeToOrientation(this);
 
+    if (this.showReportOnly) {
+      this._showFinalReportLandscape(() => {
+        this.scene.start('EpisodeSelectScene');
+      });
+      return;
+    }
+
     this.audioManager = new AudioManager();
     this.audioManager.init();
     const settings = getSettings();
@@ -457,12 +465,20 @@ export default class EpisodeEndingScene extends Phaser.Scene {
 
     window.__nawasenadaraInput = {
       disableGameKeyboard: () => {
-        this.input.keyboard.enabled = false;
-        this.input.keyboard.disableGlobalCapture();
+        if (this.input?.keyboard?.manager && !this.game?.isDestroyed) {
+          try {
+            this.input.keyboard.enabled = false;
+            this.input.keyboard.disableGlobalCapture();
+          } catch (_) {}
+        }
       },
       enableGameKeyboard: () => {
-        this.input.keyboard.enabled = true;
-        this.input.keyboard.enableGlobalCapture();
+        if (this.input?.keyboard?.manager && !this.game?.isDestroyed) {
+          try {
+            this.input.keyboard.enabled = true;
+            this.input.keyboard.enableGlobalCapture();
+          } catch (_) {}
+        }
       },
       lockGameButtons: () => {},
       unlockGameButtons: () => {},
@@ -529,14 +545,19 @@ export default class EpisodeEndingScene extends Phaser.Scene {
     this.events.once('shutdown', () => {
       this._teardownInput();
       this._cleanupFinalReport();
+      this._cleanupMiniBossModal();
       if (this._resizeDebounceTimer) clearTimeout(this._resizeDebounceTimer);
       this.scale.off('resize', this._onResize);
       window.removeEventListener('resize', this._onResize);
       document.removeEventListener('fullscreenchange', this._onFullscreenChange);
       document.removeEventListener('webkitfullscreenchange', this._onFullscreenChange);
       this.audioManager?.destroy();
-      this.input.keyboard.enabled = true;
-      this.input.keyboard.enableGlobalCapture();
+      if (this.input?.keyboard?.manager && !this.game?.isDestroyed) {
+        try {
+          this.input.keyboard.enabled = true;
+          this.input.keyboard.enableGlobalCapture();
+        } catch (_) {}
+      }
       delete window.__nawasenadaraInput;
     });
   }
@@ -1299,14 +1320,166 @@ export default class EpisodeEndingScene extends Phaser.Scene {
     // tanpa memunculkan layar suruh mengulang lagi.
     if (this.isLastEpisode || this.episodeId === 6) {
       completeEpisode(this.episodeId, this.choices, this.endingKey);
-      // Jurnal refleksi telah selesai diisi; sekarang tampilkan Rapor 6 Episode Landscape!
-      this._showFinalReportLandscape(() => {
-        this.scene.start('EpisodeSelectScene');
-      });
+      this._showMiniBossTransition();
       return;
     }
 
     this._completeAndContinue();
+  }
+
+  _showMiniBossTransition() {
+    if (!this._isSceneValid()) return;
+    this._stage = 'miniboss_transition';
+    this._readyToAdvance = false;
+    this._teardownInput();
+
+    this.endingObjects?.forEach((obj) => obj.setVisible(false));
+    this.emotionObjects?.forEach((obj) => obj.setVisible(false));
+    this.emotionLoadingText?.setVisible(false);
+    this.promptText?.setVisible(false);
+    this._aspectContainer?.setVisible(false);
+
+    this._cleanupMiniBossModal();
+
+    const overlay = document.createElement('div');
+    overlay.id = 'nd-miniboss-intro-modal';
+    overlay.style.cssText = `
+      position: fixed;
+      inset: 0;
+      z-index: 8900;
+      background: radial-gradient(circle at center, rgba(15, 23, 42, 0.94), rgba(5, 5, 15, 0.98));
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      font-family: 'Pixelify Sans', system-ui, -apple-system, sans-serif;
+      color: #f8fafc;
+      animation: ndFadeIn 0.25s ease-out forwards;
+    `;
+
+    overlay.innerHTML = `
+      <style>
+        @keyframes ndFadeIn {
+          from { opacity: 0; transform: scale(0.97); }
+          to { opacity: 1; transform: scale(1); }
+        }
+        .nd-mb-card {
+          width: min(620px, 94vw);
+          background: rgba(15, 23, 42, 0.96);
+          border: 2px solid #818cf8;
+          border-radius: 12px;
+          padding: 24px 28px 22px;
+          box-shadow: 0 12px 40px rgba(0, 0, 0, 0.65), 0 0 24px rgba(129, 140, 248, 0.2);
+          display: flex;
+          flex-direction: column;
+          gap: 14px;
+          text-align: center;
+          box-sizing: border-box;
+        }
+        .nd-mb-badge {
+          align-self: center;
+          background: #ffdd57;
+          color: #0f172a;
+          font-family: 'Jersey 15', monospace;
+          font-size: 16px;
+          font-weight: 700;
+          letter-spacing: 0.08em;
+          padding: 4px 14px;
+          border-radius: 4px;
+          display: inline-block;
+        }
+        .nd-mb-title {
+          font-family: 'Pixelify Sans', monospace;
+          font-size: clamp(22px, 3.5vw, 28px);
+          font-weight: 700;
+          color: #ffffff;
+          margin: 0;
+          letter-spacing: 0.04em;
+        }
+        .nd-mb-desc {
+          font-size: clamp(14px, 1.8vw, 16px);
+          line-height: 1.6;
+          color: #cbd5e1;
+          margin: 0;
+          text-align: center;
+        }
+        .nd-mb-highlight {
+          color: #fef08a;
+          font-weight: 700;
+        }
+        .nd-mb-box {
+          background: rgba(30, 41, 59, 0.7);
+          border: 1px solid #475569;
+          border-radius: 8px;
+          padding: 12px 16px;
+          text-align: left;
+          font-size: clamp(13px, 1.6vw, 15px);
+          color: #e2e8f0;
+          line-height: 1.5;
+        }
+        .nd-mb-btn {
+          font-family: 'Pixelify Sans', monospace;
+          font-size: clamp(17px, 2.2vw, 20px);
+          font-weight: 700;
+          color: #ffffff;
+          background: linear-gradient(135deg, #16a34a, #15803d);
+          border: 2px solid #86efac;
+          border-radius: 8px;
+          padding: 12px 28px;
+          cursor: pointer;
+          letter-spacing: 0.04em;
+          box-shadow: 0 4px 18px rgba(22, 163, 74, 0.45);
+          transition: transform 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+          align-self: center;
+          margin-top: 4px;
+        }
+        .nd-mb-btn:hover {
+          transform: translateY(-2px);
+          background: linear-gradient(135deg, #22c55e, #16a34a);
+          box-shadow: 0 6px 24px rgba(34, 197, 94, 0.6);
+        }
+        .nd-mb-btn:active {
+          transform: translateY(1px);
+        }
+      </style>
+      <div class="nd-mb-card">
+        <div class="nd-mb-badge">EPISODE SPESIAL TERBUKA</div>
+        <h2 class="nd-mb-title">TANTANGAN AKHIR: MINI BOSS RUNNER</h2>
+        <p class="nd-mb-desc">
+          Dara berhasil menuntaskan Episode 6! Namun <span class="nd-mb-highlight">Bayangan Intimidasi</span> menghadang jalan keluar sekolah.
+        </p>
+        <div class="nd-mb-box">
+          🏃 Lari dan lompati duri bayangan serta drone pengintai! Kumpulkan <strong>Serpihan Kebenaran</strong>, jawab kuis asertif dengan tepat, lalu lepaskan <strong>Ledakan Keberanian</strong> untuk menaklukkan Mini Boss!
+        </div>
+        <button id="nd-mb-start-btn" class="nd-mb-btn">
+          TANTANG MINI BOSS RUNNER ›
+        </button>
+      </div>
+    `;
+
+    document.body.appendChild(overlay);
+    this._miniBossModalEl = overlay;
+
+    const startBtn = overlay.querySelector('#nd-mb-start-btn');
+    startBtn?.addEventListener('click', () => {
+      this._cleanupMiniBossModal();
+      this.audioManager?.stopBGM?.();
+      this.scene.start('RunnerScene', {
+        episodeId: 6,
+        isLastEpisode: true,
+        mode: 'runner',
+        choices: this.choices || [],
+      });
+    });
+  }
+
+  _cleanupMiniBossModal() {
+    if (this._miniBossModalEl) {
+      this._miniBossModalEl.remove();
+      this._miniBossModalEl = null;
+    }
   }
 
   _showLearningMenu() {

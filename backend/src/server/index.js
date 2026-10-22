@@ -27,7 +27,11 @@ app.use(
   cors({
     origin: (origin, callback) => {
       if (!origin) return callback(null, true);
-      if (origin.endsWith('.netlify.app') || origin.endsWith('.vercel.app')) {
+      if (
+        origin.endsWith('.netlify.app') ||
+        origin.endsWith('.vercel.app') ||
+        origin.endsWith('.github.io')
+      ) {
         return callback(null, true);
       }
       if (allowedOrigins.includes(origin)) return callback(null, true);
@@ -79,11 +83,27 @@ app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true }));
 app.use(cookieParser());
 
+// Vercel serverless rewrite support: restore original requested path
+app.use((req, res, next) => {
+  const matchedPath =
+    req.headers['x-matched-path'] || req.headers['x-forwarded-url'];
+  if (
+    matchedPath &&
+    typeof matchedPath === 'string' &&
+    matchedPath.startsWith('/') &&
+    !matchedPath.includes('[') &&
+    (req.url === '/' || req.url === '/api')
+  ) {
+    req.url = matchedPath;
+  }
+  next();
+});
+
 if (process.env.NODE_ENV !== 'test') {
   app.use(morgan('dev'));
 }
 
-app.get('/health', (req, res) => {
+const healthHandler = (req, res) => {
   return success(
     res,
     {
@@ -91,13 +111,20 @@ app.get('/health', (req, res) => {
       app: 'Nawasena Dara API',
       version: '1.0.0',
       environment: process.env.NODE_ENV || 'development',
+      hasDatabaseUrl: Boolean(process.env.DATABASE_URL),
+      databaseHost: process.env.DATABASE_URL
+        ? process.env.DATABASE_URL.split('@')[1]?.split('/')[0] || 'configured'
+        : 'none',
       timestamp: new Date().toISOString(),
     },
     'Server is running',
   );
-});
+};
 
-app.get('/', (req, res) => {
+app.get('/health', healthHandler);
+app.get('/api/health', healthHandler);
+
+const rootHandler = (req, res) => {
   return success(
     res,
     {
@@ -121,9 +148,14 @@ app.get('/', (req, res) => {
     },
     'Nawasena Dara API',
   );
-});
+};
 
+app.get('/', rootHandler);
+app.get('/api', rootHandler);
+
+app.use('/api/api', routes);
 app.use('/api', routes);
+app.use(routes);
 
 app.use(notFound);
 app.use(errorHandler);
