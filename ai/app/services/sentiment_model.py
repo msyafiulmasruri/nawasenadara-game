@@ -13,9 +13,12 @@ inferensi murni berjalan di atas graph TensorFlow.
 """
 
 import logging
+import shutil
 from functools import lru_cache
+from pathlib import Path
 
 import numpy as np
+from huggingface_hub import hf_hub_download
 
 from app.core.config import get_settings
 
@@ -53,6 +56,22 @@ class SentimentModel:
                 "TensorFlow/transformers belum siap di environment ini "
                 f"({_ML_IMPORT_ERROR}). Jalankan: pip install -r requirements.txt"
             )
+
+        model_path = Path(self.model_dir)
+        model_path.mkdir(parents=True, exist_ok=True)
+        safetensors_file = model_path / "model.safetensors"
+
+        if not safetensors_file.exists():
+            logger.info(
+                "File model lokal tidak ditemukan di %s. Mengunduh dari Hugging Face Hub (rurisj/nawasena-indobert)...",
+                safetensors_file,
+            )
+            downloaded_path = hf_hub_download(
+                repo_id="rurisj/nawasena-indobert",
+                filename="model.safetensors",
+            )
+            shutil.copy(downloaded_path, safetensors_file)
+            logger.info("Model berhasil diunduh ke %s!", safetensors_file)
 
         logger.info("Memuat tokenizer dari %s ...", self.model_dir)
         self._tokenizer = AutoTokenizer.from_pretrained(self.model_dir)
