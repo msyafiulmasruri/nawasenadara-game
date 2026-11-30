@@ -258,6 +258,7 @@ export default class RunnerScene extends Phaser.Scene {
       if (this.audioManager) {
         this.audioManager.stopBGM();
         this.audioManager.destroy();
+        this.audioManager = null;
       }
       if (this._resizeDebounceTimer) clearTimeout(this._resizeDebounceTimer);
       this.scale.off('resize', this._onResize);
@@ -2790,6 +2791,12 @@ export default class RunnerScene extends Phaser.Scene {
     this.obstaclesGroup.getChildren().forEach((obs) => this._destroyObstacleVisuals(obs));
     this.obstaclesGroup.clear(true, true);
 
+    try {
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem('nawasenadara_miniboss_runner_completed', 'true');
+      }
+    } catch (_) {}
+
     if (this.bossSpeechBubble) {
       this.bossSpeechBubble.destroy();
       this.bossSpeechBubble = null;
@@ -2816,30 +2823,61 @@ export default class RunnerScene extends Phaser.Scene {
 
     const bounds = getVisibleBounds(this);
 
-    const modalH = this.isLastEpisode ? 260 : 230;
-    const modal = this.add.rectangle(bounds.centerX, bounds.centerY, Math.min(bounds.width * 0.88, 540), modalH, 0x07111a, 0.96)
-      .setStrokeStyle(1.5, 0x10b981).setDepth(50).setScrollFactor(0);
+    const modalW = Math.min(bounds.width * 0.90, 520);
+    const modalH = this.isLastEpisode ? 305 : 265;
+    const modal = this.add.rectangle(bounds.centerX, bounds.centerY, modalW, modalH, 0x07111a, 0.96)
+      .setStrokeStyle(1.5, 0x10b981).setDepth(50).setScrollFactor(0).setInteractive();
 
-    const title = this.add.text(bounds.centerX, bounds.centerY - (modalH / 2 - 32), 'KEMENANGAN ASERTIF!', {
+    const title = this.add.text(bounds.centerX, bounds.centerY - (modalH / 2 - 30), 'KEMENANGAN ASERTIF!', {
       fontFamily: '"Pixelify Sans", monospace',
       fontSize: '18px',
       fontStyle: '700',
       color: '#34d399',
     }).setOrigin(0.5).setDepth(51);
 
-    const msg = this.add.text(bounds.centerX, bounds.centerY - (modalH / 2 - 76), `Luar biasa! Dara berhasil menembus 5 intimidasi dengan batasan yang kokoh!\nTotal Jarak: ${this.distance} Meter`, {
+    const msg = this.add.text(bounds.centerX, bounds.centerY - (modalH / 2 - 72), `Luar biasa! Dara berhasil menembus 5 intimidasi dengan batasan yang kokoh!\nTotal Jarak: ${this.distance} Meter`, {
       fontFamily: '"Pixelify Sans", monospace',
       fontSize: '12px',
       color: '#f8fafc',
       align: 'center',
       lineSpacing: 5,
+      wordWrap: { width: modalW - 44 },
     }).setOrigin(0.5).setDepth(51);
 
+    const primaryBtnW = Math.min(modalW - 48, 330);
+
+    // Tombol Bonus Mini Boss satunya: Konfrontasi Reno (Ketikan & Bar Emosi)
+    const renoBtnY = this.isLastEpisode ? bounds.centerY - 12 : bounds.centerY + 4;
+    const renoBtn = this.add.rectangle(bounds.centerX, renoBtnY, primaryBtnW, 38, 0x064e3b, 1)
+      .setStrokeStyle(1.5, 0x10b981).setDepth(51).setInteractive({ useHandCursor: true });
+    const renoBtnText = this.add.text(bounds.centerX, renoBtnY, 'TANTANG MINI BOSS KETIKAN (RENO) ›', {
+      fontFamily: '"Pixelify Sans", monospace',
+      fontSize: '12px',
+      fontStyle: '700',
+      color: '#ffffff',
+    }).setOrigin(0.5).setDepth(52);
+
+    renoBtn.on('pointerdown', () => {
+      if (this.audioManager) {
+        this.audioManager.stopBGM();
+        this.audioManager.destroy();
+        this.audioManager = null;
+      }
+      this.scene.start('MiniBossScene', {
+        episodeId: this.episodeId || 6,
+        isLastEpisode: true,
+        choices: this.choices || [],
+      });
+    });
+    renoBtn.on('pointerover', () => renoBtn.setFillStyle(0x047857, 1));
+    renoBtn.on('pointerout', () => renoBtn.setFillStyle(0x064e3b, 1));
+
     if (this.isLastEpisode) {
-      // Tombol 1: Evaluasi & Rapor Akhir (Menuju EpisodeEndingScene)
-      const evalBtn = this.add.rectangle(bounds.centerX, bounds.centerY + 10, 280, 38, 0x064e3b, 1)
-        .setStrokeStyle(1.5, 0x10b981).setDepth(51).setInteractive({ useHandCursor: true });
-      const evalBtnText = this.add.text(bounds.centerX, bounds.centerY + 10, 'LIHAT EVALUASI & RAPOR', {
+      // Tombol 2: Lihat Evaluasi & Rapor 6 Episode
+      const evalBtnY = bounds.centerY + 36;
+      const evalBtn = this.add.rectangle(bounds.centerX, evalBtnY, primaryBtnW, 36, 0x1e3a8a, 1)
+        .setStrokeStyle(1.5, 0x60a5fa).setDepth(51).setInteractive({ useHandCursor: true });
+      const evalBtnText = this.add.text(bounds.centerX, evalBtnY, 'LIHAT RAPOR 6 EPISODE ›', {
         fontFamily: '"Pixelify Sans", monospace',
         fontSize: '12px',
         fontStyle: '700',
@@ -2847,7 +2885,11 @@ export default class RunnerScene extends Phaser.Scene {
       }).setOrigin(0.5).setDepth(52);
 
       evalBtn.on('pointerdown', () => {
-        this.audioManager?.stopBGM();
+        if (this.audioManager) {
+          this.audioManager.stopBGM();
+          this.audioManager.destroy();
+          this.audioManager = null;
+        }
         this.scene.start('EpisodeEndingScene', {
           episodeId: this.episodeId || 6,
           isLastEpisode: true,
@@ -2855,64 +2897,38 @@ export default class RunnerScene extends Phaser.Scene {
           choices: this.choices || [],
         });
       });
-      evalBtn.on('pointerover', () => evalBtn.setFillStyle(0x047857, 1));
-      evalBtn.on('pointerout', () => evalBtn.setFillStyle(0x064e3b, 1));
-
-      // Tombol 2: Main Lagi (Kiri) & Tombol 3: Pilih Episode (Kanan)
-      const subBtnY = bounds.centerY + 62;
-      const replayBtn = this.add.rectangle(bounds.centerX - 110, subBtnY, 150, 36, 0x0f172a, 0.95)
-        .setStrokeStyle(1.2, 0x38bdf8).setDepth(51).setInteractive({ useHandCursor: true });
-      const replayBtnText = this.add.text(bounds.centerX - 110, subBtnY, 'MAIN LAGI', {
-        fontFamily: '"Pixelify Sans", monospace',
-        fontSize: '11px',
-        fontStyle: '700',
-        color: '#38bdf8',
-      }).setOrigin(0.5).setDepth(52);
-
-      replayBtn.on('pointerdown', () => this.restartMiniBoss());
-      replayBtn.on('pointerover', () => replayBtn.setFillStyle(0x1e293b, 1));
-      replayBtn.on('pointerout', () => replayBtn.setFillStyle(0x0f172a, 0.95));
-
-      const epSelectBtn = this.add.rectangle(bounds.centerX + 110, subBtnY, 150, 36, 0x0f172a, 0.95)
-        .setStrokeStyle(1.2, 0xa855f7).setDepth(51).setInteractive({ useHandCursor: true });
-      const epSelectBtnText = this.add.text(bounds.centerX + 110, subBtnY, 'PILIH EPISODE', {
-        fontFamily: '"Pixelify Sans", monospace',
-        fontSize: '11px',
-        fontStyle: '700',
-        color: '#c084fc',
-      }).setOrigin(0.5).setDepth(52);
-
-      epSelectBtn.on('pointerdown', () => {
-        this.audioManager?.stopBGM();
-        this.scene.start('EpisodeSelectScene');
-      });
-      epSelectBtn.on('pointerover', () => epSelectBtn.setFillStyle(0x1e293b, 1));
-      epSelectBtn.on('pointerout', () => epSelectBtn.setFillStyle(0x0f172a, 0.95));
-    } else {
-      const subBtnY = bounds.centerY + 35;
-      const replayBtn = this.add.rectangle(bounds.centerX - 100, subBtnY, 160, 40, 0x064e3b, 1)
-        .setStrokeStyle(1.5, 0x10b981).setDepth(51).setInteractive({ useHandCursor: true });
-      const replayBtnText = this.add.text(bounds.centerX - 100, subBtnY, 'MAIN LAGI', {
-        fontFamily: '"Pixelify Sans", monospace',
-        fontSize: '12px',
-        fontStyle: '700',
-        color: '#ffffff',
-      }).setOrigin(0.5).setDepth(52);
-      replayBtn.on('pointerdown', () => this.restartMiniBoss());
-
-      const epSelectBtn = this.add.rectangle(bounds.centerX + 100, subBtnY, 160, 40, 0x0f172a, 0.95)
-        .setStrokeStyle(1.2, 0xa855f7).setDepth(51).setInteractive({ useHandCursor: true });
-      const epSelectBtnText = this.add.text(bounds.centerX + 100, subBtnY, 'PILIH EPISODE', {
-        fontFamily: '"Pixelify Sans", monospace',
-        fontSize: '12px',
-        fontStyle: '700',
-        color: '#c084fc',
-      }).setOrigin(0.5).setDepth(52);
-      epSelectBtn.on('pointerdown', () => {
-        this.audioManager?.stopBGM();
-        this.scene.start('EpisodeSelectScene');
-      });
+      evalBtn.on('pointerover', () => evalBtn.setFillStyle(0x1d4ed8, 1));
+      evalBtn.on('pointerout', () => evalBtn.setFillStyle(0x1e3a8a, 1));
     }
+
+    // Baris bawah: Main Lagi & Pilih Episode
+    const subBtnY = this.isLastEpisode ? bounds.centerY + 90 : bounds.centerY + 62;
+    const subBtnW = Math.floor((primaryBtnW - 12) / 2);
+    const replayBtn = this.add.rectangle(bounds.centerX - (subBtnW / 2 + 6), subBtnY, subBtnW, 36, 0x0f172a, 0.95)
+      .setStrokeStyle(1.2, 0x38bdf8).setDepth(51).setInteractive({ useHandCursor: true });
+    const replayBtnText = this.add.text(bounds.centerX - (subBtnW / 2 + 6), subBtnY, 'MAIN LAGI', {
+      fontFamily: '"Pixelify Sans", monospace',
+      fontSize: '11px',
+      fontStyle: '700',
+      color: '#38bdf8',
+    }).setOrigin(0.5).setDepth(52);
+
+    replayBtn.on('pointerdown', () => this.restartMiniBoss());
+    replayBtn.on('pointerover', () => replayBtn.setFillStyle(0x1e293b, 1));
+    replayBtn.on('pointerout', () => replayBtn.setFillStyle(0x0f172a, 0.95));
+
+    const epSelectBtn = this.add.rectangle(bounds.centerX + (subBtnW / 2 + 6), subBtnY, subBtnW, 36, 0x0f172a, 0.95)
+      .setStrokeStyle(1.2, 0xa855f7).setDepth(51).setInteractive({ useHandCursor: true });
+    const epSelectBtnText = this.add.text(bounds.centerX + (subBtnW / 2 + 6), subBtnY, 'PILIH EPISODE', {
+      fontFamily: '"Pixelify Sans", monospace',
+      fontSize: '11px',
+      fontStyle: '700',
+      color: '#c084fc',
+    }).setOrigin(0.5).setDepth(52);
+
+    epSelectBtn.on('pointerdown', () => this.goToEpisodeSelect());
+    epSelectBtn.on('pointerover', () => epSelectBtn.setFillStyle(0x1e293b, 1));
+    epSelectBtn.on('pointerout', () => epSelectBtn.setFillStyle(0x0f172a, 0.95));
   }
 
   // ==============================================================

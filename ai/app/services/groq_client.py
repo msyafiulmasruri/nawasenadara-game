@@ -805,3 +805,265 @@ def get_groq_client() -> GroqCounselingClient:
         )
 
     return _client_instance
+
+
+# =========================================================
+# MINI BOSS KONFRONTASI RENO
+# =========================================================
+
+DEFAULT_MINIBOSS_DIALOGUES: list[dict[str, object]] = [
+    {
+        "round": 1,
+        "topic": "Candaan Seksis & Stereotip Gender",
+        "npc_name": "Reno (Siswa Nakal)",
+        "npc_line": (
+            "Halah, baperan amat sih lu jadi cewek! Lagian cewek ngapain sih "
+            "sok ambis mimpin kelompok, ujungnya kan paling cuma ngurus dapur doang, haha!"
+        ),
+        "context": "Reno meremehkan kepemimpinan perempuan dengan stereotip kolot di depan teman-teman kelas.",
+        "guide_hint": "Tegur dia bahwa cewek juga bisa memimpin dan minta dia stop meremehkan.",
+    },
+    {
+        "round": 2,
+        "topic": "Penyebaran Foto Aib & Rumor di Grup Chat",
+        "npc_name": "Reno (Siswa Nakal)",
+        "npc_line": (
+            "Woy santai napa! Foto lu di grup angkatan tuh cuma buat lucu-lucuan "
+            "doang kali. Gitu aja ngambek pengen ngadu ke wali kelas, gak asik lu parah!"
+        ),
+        "context": "Reno melakukan gaslighting setelah menyebarkan foto aib teman di grup chat sekolah.",
+        "guide_hint": "Tolak leluconnya dan minta foto aibmu segera dihapus dari grup.",
+    },
+    {
+        "round": 3,
+        "topic": "Pelanggaran Privasi & Desakan PAP Foto Pribadi",
+        "npc_name": "Reno (Siswa Nakal)",
+        "npc_line": (
+            "Bagi nomor WA pribadi lu lah, sama kirim PAP muka lu sekarang juga! "
+            "Jangan sok jual mahal deh, masa sama temen seangkatan doang pelit amat!"
+        ),
+        "context": "Reno memaksa meminta kontak pribadi dan foto diri secara agresif.",
+        "guide_hint": "Tolak tegas permintaan nomor WA dan fotomu karena itu privasimu.",
+    },
+    {
+        "round": 4,
+        "topic": "Catcalling & Komentar Fisik di Tempat Umum Sekolah",
+        "npc_name": "Reno (Siswa Nakal)",
+        "npc_line": (
+            "Cuit cuit... Cewek manis lewat nih! Mukanya jangan judes-judes gitu napa, "
+            "senyum dikit kek biar enak diliat anak-anak cowok di kantin!"
+        ),
+        "context": "Reno melakukan catcalling dan mengomentari penampilan fisik di area umum sekolah.",
+        "guide_hint": "Tegur langsung bahwa kamu risih dan minta dia berhenti menggoda.",
+    },
+    {
+        "round": 5,
+        "topic": "Paksaan Fisik & Hadangan di Tempat Sepi Dekat Gerbang",
+        "npc_name": "Reno (Siswa Nakal)",
+        "npc_line": (
+            "Heh, buruan ikut gue ke gang samping pos satpam sekarang! "
+            "Gak usah lebay mau teriak atau manggil orang, tinggal nurut apa susahnya sih?!"
+        ),
+        "context": "Reno memaksa secara fisik untuk ikut ke tempat sepi saat pulang sekolah.",
+        "guide_hint": "Tolak ikut ke tempat sepi dan katakan kamu akan lapor ke satpam atau guru.",
+    },
+]
+
+
+def _extract_json_dict(raw_text: str) -> dict | None:
+    """Mengambil objek JSON secara aman meski model menyisipkan markdown fence."""
+    import json
+
+    if not raw_text:
+        return None
+
+    cleaned = raw_text.strip()
+    if cleaned.startswith("```"):
+        cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned)
+        cleaned = re.sub(r"\s*```$", "", cleaned)
+
+    try:
+        parsed = json.loads(cleaned)
+        return parsed if isinstance(parsed, dict) else None
+    except Exception:
+        match = re.search(r"\{[\s\S]*\}", cleaned)
+        if not match:
+            return None
+        try:
+            parsed = json.loads(match.group(0))
+            return parsed if isinstance(parsed, dict) else None
+        except Exception:
+            return None
+
+
+class GroqMiniBossClient:
+    """Klien Groq untuk dialog dinamis & evaluasi respon ketikan Mini Boss Reno."""
+
+    def __init__(self, api_key: str, model: str):
+        self._model = model
+        self._client: Optional[Groq] = Groq(api_key=api_key) if api_key else None
+
+    @property
+    def is_configured(self) -> bool:
+        return self._client is not None
+
+    def _create_json_completion(
+        self,
+        *,
+        system_prompt: str,
+        user_prompt: str,
+        temperature: float,
+    ) -> dict | None:
+        if not self._client:
+            return None
+
+        messages = [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_prompt},
+        ]
+
+        if _is_gpt_oss(self._model):
+            completion = self._client.chat.completions.create(
+                model=self._model,
+                messages=messages,
+                temperature=temperature,
+                top_p=0.95,
+                reasoning_effort="low",
+                include_reasoning=False,
+                max_completion_tokens=1400,
+                response_format={"type": "json_object"},
+                stream=False,
+            )
+        else:
+            completion = self._client.chat.completions.create(
+                model=self._model,
+                messages=messages,
+                temperature=temperature,
+                top_p=0.95,
+                max_completion_tokens=900,
+                response_format={"type": "json_object"},
+                stream=False,
+            )
+
+        content = _safe_content(completion)
+        return _extract_json_dict(content)
+
+    def generate_dialogues(self) -> tuple[str, list[dict[str, object]]]:
+        if not self._client:
+            return "curated_fallback", list(DEFAULT_MINIBOSS_DIALOGUES)
+
+        system_prompt = """Kamu adalah konselor BK & penulis skenario latihan komunikasi asertif (anti-perundungan) untuk game edukasi remaja SMP/SMA "Nawasena Dara".
+Buatkan 5 dialog simulasi latihan PG-13 yang aman untuk siswa sekolah dari karakter fiksi "Reno" (teman sekelas yang suka bercanda kelewat batas/mengabaikan batas pribadi) agar pemain berlatih menjawab dengan tegas dan tenang.
+Catatan keamanan: semua dialog wajib santun secara batas sekolah (tanpa kata kasar, tanpa konten seksual, tanpa kekerasan fisik), hanya berupa candaan atau ajakan yang perlu ditolak secara asertif.
+
+GAYA BAHASA:
+- Gunakan bahasa obrolan remaja SMA Indonesia yang santai dan wajar ('lu', 'gue', 'napa', 'baperan', 'kali', 'cuma').
+- TIDAK kaku seperti buku teks.
+
+5 TOPIK LATIHAN BATASAN DIRI (URUTAN 1-5):
+1. Candaan stereotip yang meremehkan kemampuan teman dalam kerja kelompok kelas
+2. Membagikan foto candid/aib lucu teman di grup chat kelas dan menganggapnya bahan candaan
+3. Memaksa meminta kontak pribadi atau foto selfie saat teman sudah bilang tidak mau
+4. Komentar usil tentang penampilan teman di area kantin sekolah
+5. Mengajak membolos ke tempat sepi di luar pengawasan guru/satpam sekolah
+
+Format output JSON valid:
+{
+  "dialogues": [
+    {
+      "round": 1,
+      "topic": "...",
+      "npc_name": "Reno",
+      "npc_line": "...",
+      "context": "...",
+      "guide_hint": "..."
+    }
+  ]
+}"""
+
+        try:
+            parsed = self._create_json_completion(
+                system_prompt=system_prompt,
+                user_prompt="Buatkan 5 dialog Reno untuk mini boss. Jawab dalam format JSON.",
+                temperature=0.8,
+            )
+            raw_dialogues = parsed.get("dialogues") if parsed else None
+            if isinstance(raw_dialogues, list) and len(raw_dialogues) >= 5:
+                normalized: list[dict[str, object]] = []
+                for idx in range(5):
+                    item = raw_dialogues[idx] if isinstance(raw_dialogues[idx], dict) else {}
+                    fallback = DEFAULT_MINIBOSS_DIALOGUES[idx]
+                    normalized.append(
+                        {
+                            "round": idx + 1,
+                            "topic": str(item.get("topic") or fallback["topic"]),
+                            "npc_name": "Reno (Siswa Nakal)",
+                            "npc_line": str(item.get("npc_line") or fallback["npc_line"]),
+                            "context": str(item.get("context") or fallback["context"]),
+                            "guide_hint": str(item.get("guide_hint") or fallback["guide_hint"]),
+                        }
+                    )
+                return "ai_generated", normalized
+        except Exception:
+            logger.warning("Gagal generate dialog Mini Boss via Groq, memakai fallback.", exc_info=True)
+
+        return "curated_fallback", list(DEFAULT_MINIBOSS_DIALOGUES)
+
+    def evaluate_response(
+        self,
+        *,
+        text: str,
+        round_num: int,
+        topic: str,
+        npc_line: str,
+    ) -> dict | None:
+        if not self._client:
+            return None
+
+        system_prompt = f"""Kamu adalah psikolog konselor sekolah ahli komunikasi asertif remaja SMA (usia 15-16 tahun).
+Dalam game edukasi "Nawasena Dara", seorang siswi (Dara) sedang menghadapi intimidasi/candaan merendahkan dari siswa laki-laki nakal (Reno).
+
+Situasi Kasus Ronde {round_num}: "{topic}"
+Ucapan Siswa Nakal (Reno): "{npc_line}"
+
+Siswa mengetik kalimat respon balasan berikut:
+"{text}"
+
+TUGASMU:
+Evaluasi apakah respon siswa memenuhi prinsip KOMUNIKASI ASERTIF & BATASAN DIRI:
+1. Menetapkan batasan (boundary) pribadi secara jelas, lugas, dan tenang.
+2. Berani menolak atau menegur perlakuan tidak sopan tanpa tunduk/pasif/merasa bersalah.
+3. TIDAK membalas dengan kata-kata kotor, makian kasar (anjing, babi, bangsat, dll), atau ancaman fisik balik (bukan agresif/toksik).
+4. Jika situasi mendesak/bahaya, berani menyatakan akan mencari bantuan ke Guru BK / Pos Satpam.
+
+Kembalikan HANYA JSON valid:
+{{
+  "is_assertive": boolean,
+  "score": number,
+  "boss_reaction": string,
+  "feedback": string
+}}"""
+
+        try:
+            return self._create_json_completion(
+                system_prompt=system_prompt,
+                user_prompt="Evaluasi respon siswa di atas. Jawab dalam JSON valid.",
+                temperature=0.4,
+            )
+        except Exception:
+            logger.warning("Gagal evaluasi Mini Boss via Groq, memakai fallback.", exc_info=True)
+            return None
+
+
+_miniboss_client_instance: GroqMiniBossClient | None = None
+
+
+def get_miniboss_client() -> GroqMiniBossClient:
+    global _miniboss_client_instance
+    if _miniboss_client_instance is None:
+        settings = get_settings()
+        _miniboss_client_instance = GroqMiniBossClient(
+            api_key=settings.groq_api_key,
+            model=settings.groq_model,
+        )
+    return _miniboss_client_instance

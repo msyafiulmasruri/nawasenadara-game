@@ -114,10 +114,14 @@ export default class EpisodeSelectScene extends Phaser.Scene {
     const availableWidth = bounds.width * 0.92;
     const totalAvailableH = Math.max(gridBottom - gridTop, 360);
 
-    // Alokasi proporsional: Story Episodes di atas, Mini Boss Card di bawah
+    // Alokasi proporsional: Story Episodes di atas, 2 Bonus Mini Boss Cards di bawah
     const sectionGap = isPort ? 10 : 14;
-    const miniBossCardH = Math.max(76, Math.min(Math.round(totalAvailableH * 0.22), 112));
-    const storyAvailableH = totalAvailableH - miniBossCardH - sectionGap;
+    const miniBossGap = isPort ? 8 : 14;
+    const miniBossCardH = isPort
+      ? Math.max(60, Math.min(Math.round(totalAvailableH * 0.12), 76))
+      : Math.max(76, Math.min(Math.round(totalAvailableH * 0.22), 112));
+    const miniBossSectionH = isPort ? miniBossCardH * 2 + miniBossGap : miniBossCardH;
+    const storyAvailableH = totalAvailableH - miniBossSectionH - sectionGap;
 
     const gap = isPort ? 10 : 16;
     const maxCardW = (availableWidth - gap * (cols - 1)) / cols;
@@ -135,7 +139,7 @@ export default class EpisodeSelectScene extends Phaser.Scene {
     const gridHeight = cardH * rows + gap * (rows - 1);
     const startX = bounds.centerX - gridWidth / 2 + cardW / 2;
 
-    const totalContentH = gridHeight + sectionGap + miniBossCardH;
+    const totalContentH = gridHeight + sectionGap + miniBossSectionH;
     const startY = gridTop + Math.max(0, (totalAvailableH - totalContentH) / 2) + cardH / 2;
 
     this._cells = [];
@@ -284,245 +288,262 @@ export default class EpisodeSelectScene extends Phaser.Scene {
     });
 
     // ==============================================================
-    // SEKSI KHUSUS: MINI BOSS (Terbuka setelah menyelesaikan Episode 6)
+    // SEKSI KHUSUS: 2 BONUS MINI BOSS (Terbuka setelah Episode 6)
     // ==============================================================
-    const miniBossY = startY + (gridHeight - cardH / 2) + sectionGap + miniBossCardH / 2;
-    const miniBossW = gridWidth;
     const isBossUnlocked = isEpisodeCompleted(6);
     const mbItems = [];
+    const miniBossTopY = startY + (gridHeight - cardH / 2) + sectionGap;
 
-    // Base card rectangle
-    const mbBox = this.add
-      .rectangle(
-        bounds.centerX,
-        miniBossY,
-        miniBossW,
-        miniBossCardH,
-        isBossUnlocked ? 0x161226 : 0x0c0b14,
-        1,
-      )
-      .setStrokeStyle(
-        isBossUnlocked ? 2.5 : 1.5,
-        isBossUnlocked ? 0xa855f7 : 0x333344,
-        isBossUnlocked ? 0.95 : 0.45,
-      )
-      .setDepth(1);
-    mbItems.push(mbBox);
+    const cardsConfig = [
+      {
+        bgKey: this.textures.exists('runner-road') ? 'runner-road' : null,
+        badgeText: isBossUnlocked ? 'BONUS MINI BOSS 1 • RUNNER' : 'BONUS MINI BOSS 1',
+        titleText: 'Sprint of Truth (Runner)',
+        descText: isBossUnlocked
+          ? 'Lari, hindari duri & drone, dan kalahkan Bayangan Intimidasi lewat kuis asertif!'
+          : 'Selesaikan Episode 6 untuk membuka Bonus Mini Boss Runner.',
+        strokeUnlocked: 0x10b981,
+        btnFill: 0x064e3b,
+        btnStroke: 0x10b981,
+        onLaunch: () => {
+          stopMenuBGM();
+          this.scene.start('RunnerScene', {
+            episodeId: 6,
+            isLastEpisode: true,
+            mode: 'runner',
+          });
+        },
+      },
+      {
+        bgKey: this.textures.exists('miniboss-confrontation-cg') ? 'miniboss-confrontation-cg' : null,
+        badgeText: isBossUnlocked ? 'BONUS MINI BOSS 2 • KETIKAN' : 'BONUS MINI BOSS 2',
+        titleText: 'Konfrontasi Reno (Ketikan)',
+        descText: isBossUnlocked
+          ? 'Balas 5 provokasi Reno dengan ketikan asertif dan jaga bar emosi tetap tenang!'
+          : 'Selesaikan Episode 6 untuk membuka Bonus Mini Boss Ketikan.',
+        strokeUnlocked: 0xa855f7,
+        btnFill: 0x4c1d95,
+        btnStroke: 0xa855f7,
+        onLaunch: () => {
+          stopMenuBGM();
+          this.scene.start('MiniBossScene', {
+            episodeId: 6,
+            isLastEpisode: true,
+          });
+        },
+      },
+    ];
 
-    // Rounded mask
-    const mbMaskShape = this.make.graphics();
-    mbMaskShape.fillStyle(0xffffff);
-    mbMaskShape.fillRoundedRect(
-      bounds.centerX - miniBossW / 2 + 1,
-      miniBossY - miniBossCardH / 2 + 1,
-      miniBossW - 2,
-      miniBossCardH - 2,
-      8,
-    );
-    const mbMask = mbMaskShape.createGeometryMask();
-    mbItems.push(mbMaskShape);
-
-    // Background road runner jika tersedia
-    const bgKey = this.textures.exists('runner-road')
-      ? 'runner-road'
-      : null;
-
-    if (bgKey) {
-      const roadImg = this.add
-        .image(bounds.centerX, miniBossY, bgKey)
-        .setDepth(1.2)
-        .setMask(mbMask);
-      const sX = miniBossW / roadImg.width;
-      const sY = miniBossCardH / roadImg.height;
-      roadImg.setScale(Math.max(sX, sY));
-      roadImg.setAlpha(isBossUnlocked ? 0.35 : 0.08);
-      mbItems.push(roadImg);
+    if (isPort) {
+      cardsConfig.forEach((cfg, idx) => {
+        const cardY = miniBossTopY + miniBossCardH / 2 + idx * (miniBossCardH + miniBossGap);
+        this._buildMiniBossCard({
+          ...cfg,
+          x: bounds.centerX,
+          y: cardY,
+          w: gridWidth,
+          h: miniBossCardH,
+          isUnlocked: isBossUnlocked,
+          isPort: true,
+          itemsOut: mbItems,
+        });
+      });
+    } else {
+      const halfW = (gridWidth - miniBossGap) / 2;
+      const cardY = miniBossTopY + miniBossCardH / 2;
+      cardsConfig.forEach((cfg, idx) => {
+        const cardX =
+          idx === 0
+            ? bounds.centerX - halfW / 2 - miniBossGap / 2
+            : bounds.centerX + halfW / 2 + miniBossGap / 2;
+        this._buildMiniBossCard({
+          ...cfg,
+          x: cardX,
+          y: cardY,
+          w: halfW,
+          h: miniBossCardH,
+          isUnlocked: isBossUnlocked,
+          isPort: false,
+          itemsOut: mbItems,
+        });
+      });
     }
 
-    // Vignette overlay
+    this._miniBossItems = mbItems;
+  }
+
+  _buildMiniBossCard({
+    x,
+    y,
+    w,
+    h,
+    isUnlocked,
+    isPort,
+    bgKey,
+    badgeText,
+    titleText,
+    descText,
+    strokeUnlocked,
+    btnFill,
+    btnStroke,
+    onLaunch,
+    itemsOut,
+  }) {
+    const mbBox = this.add
+      .rectangle(x, y, w, h, isUnlocked ? 0x161226 : 0x0c0b14, 1)
+      .setStrokeStyle(isUnlocked ? 2.2 : 1.5, isUnlocked ? strokeUnlocked : 0x333344, isUnlocked ? 0.95 : 0.45)
+      .setDepth(1);
+    itemsOut.push(mbBox);
+
+    const mbMaskShape = this.make.graphics();
+    mbMaskShape.fillStyle(0xffffff);
+    mbMaskShape.fillRoundedRect(x - w / 2 + 1, y - h / 2 + 1, w - 2, h - 2, 8);
+    const mbMask = mbMaskShape.createGeometryMask();
+    itemsOut.push(mbMaskShape);
+
+    if (bgKey) {
+      const roadImg = this.add.image(x, y, bgKey).setDepth(1.2).setMask(mbMask);
+      const sX = w / roadImg.width;
+      const sY = h / roadImg.height;
+      roadImg.setScale(Math.max(sX, sY));
+      roadImg.setAlpha(isUnlocked ? 0.32 : 0.08);
+      itemsOut.push(roadImg);
+    }
+
     const mbOverlay = this.add
-      .rectangle(
-        bounds.centerX,
-        miniBossY,
-        miniBossW,
-        miniBossCardH,
-        isBossUnlocked ? 0x100b1d : 0x070712,
-        isBossUnlocked ? 0.78 : 0.88,
-      )
+      .rectangle(x, y, w, h, isUnlocked ? 0x100b1d : 0x070712, isUnlocked ? 0.8 : 0.88)
       .setDepth(1.4)
       .setMask(mbMask);
-    mbItems.push(mbOverlay);
+    itemsOut.push(mbOverlay);
 
-    // Thumbnail Icon Box (Kiri)
-    const thumbBoxSize = Math.max(48, Math.round(miniBossCardH * 0.76));
-    const thumbBoxX = bounds.centerX - miniBossW / 2 + thumbBoxSize / 2 + 14;
-    const thumbBoxBg = this.add
-      .rectangle(
-        thumbBoxX,
-        miniBossY,
-        thumbBoxSize,
-        thumbBoxSize,
-        isBossUnlocked ? 0x22153b : 0x161722,
-        0.95,
-      )
-      .setStrokeStyle(1.5, isBossUnlocked ? 0xf43f5e : 0x475569, isBossUnlocked ? 0.8 : 0.4)
-      .setDepth(2);
-    mbItems.push(thumbBoxBg);
+    const showThumb = !isPort && w >= 330;
+    const showRightCta = !isPort && w >= 340;
+    const thumbBoxSize = showThumb ? Math.max(40, Math.round(h * 0.68)) : 0;
+    const leftPad = showThumb ? 12 + thumbBoxSize + 12 : 14;
 
-    const questionIcon = this.add
-      .text(thumbBoxX, miniBossY, '?', {
-        fontFamily: '"Pixelify Sans", monospace',
-        fontSize: `${Math.round(thumbBoxSize * 0.58)}px`,
-        fontStyle: '700',
-        color: isBossUnlocked ? '#f8fafc' : '#64748b',
-      })
-      .setOrigin(0.5)
-      .setDepth(2.5);
-    mbItems.push(questionIcon);
+    if (showThumb) {
+      const thumbBoxX = x - w / 2 + thumbBoxSize / 2 + 12;
+      const thumbBoxBg = this.add
+        .rectangle(thumbBoxX, y, thumbBoxSize, thumbBoxSize, isUnlocked ? 0x22153b : 0x161722, 0.95)
+        .setStrokeStyle(1.5, isUnlocked ? strokeUnlocked : 0x475569, isUnlocked ? 0.8 : 0.4)
+        .setDepth(2);
+      itemsOut.push(thumbBoxBg);
 
-    // Text Content (Tengah)
-    const textLeft = thumbBoxX + thumbBoxSize / 2 + 16;
-    const maxTextW = isPort
-      ? miniBossW - thumbBoxSize - 40
-      : miniBossW - thumbBoxSize - 230;
-
-    // Badge kategori
-    const mbBadge = this.add
-      .text(
-        textLeft,
-        miniBossY - miniBossCardH * 0.28,
-        isBossUnlocked ? 'EPISODE SPESIAL - TANTANGAN AKHIR' : 'EPISODE SPESIAL',
-        {
-          fontFamily: '"Jersey 15", monospace',
-          fontSize: `${Math.max(12, Math.round(miniBossCardH * 0.15))}px`,
-          color: isBossUnlocked ? '#ffdd57' : '#94a3b8',
-          backgroundColor: isBossUnlocked ? '#2a163dd4' : '#141422cc',
-          padding: { x: 8, y: 2 },
-        },
-      )
-      .setOrigin(0, 0.5)
-      .setDepth(3);
-    mbItems.push(mbBadge);
-
-    // Judul: Mini Boss
-    const mbTitle = this.add
-      .text(textLeft, miniBossY - miniBossCardH * 0.02, 'Mini Boss - Sprint of Truth', {
-        fontFamily: '"Pixelify Sans", monospace',
-        fontSize: `${Math.max(14, Math.round(miniBossCardH * 0.2))}px`,
-        fontStyle: '700',
-        color: isBossUnlocked ? '#ffffff' : '#94a3b8',
-      })
-      .setOrigin(0, 0.5)
-      .setDepth(3);
-    mbItems.push(mbTitle);
-
-    // Deskripsi singkat
-    const mbDesc = this.add
-      .text(
-        textLeft,
-        miniBossY + miniBossCardH * 0.26,
-        isBossUnlocked
-          ? 'Lari, hindari rintangan bayangan, kumpulkan serpihan fakta, dan kalahkan Mini Boss!'
-          : 'Selesaikan Episode 6 untuk membuka babak konfrontasi Mini Boss.',
-        {
+      const questionIcon = this.add
+        .text(thumbBoxX, y, '?', {
           fontFamily: '"Pixelify Sans", monospace',
-          fontSize: `${Math.max(10, Math.round(miniBossCardH * 0.125))}px`,
-          color: isBossUnlocked ? '#cbd5e1' : '#64748b',
-          wordWrap: { width: Math.max(160, maxTextW) },
-        },
-      )
+          fontSize: `${Math.round(thumbBoxSize * 0.56)}px`,
+          fontStyle: '700',
+          color: isUnlocked ? '#f8fafc' : '#64748b',
+        })
+        .setOrigin(0.5)
+        .setDepth(2.5);
+      itemsOut.push(questionIcon);
+    }
+
+    const textLeft = x - w / 2 + leftPad;
+    const ctaSpace = showRightCta ? 122 : 14;
+    const maxTextW = Math.max(130, w - leftPad - ctaSpace);
+
+    const mbBadge = this.add
+      .text(textLeft, y - h * 0.28, badgeText, {
+        fontFamily: '"Jersey 15", monospace',
+        fontSize: `${Math.max(11, Math.round(h * 0.14))}px`,
+        color: isUnlocked ? '#ffdd57' : '#94a3b8',
+        backgroundColor: isUnlocked ? '#2a163dd4' : '#141422cc',
+        padding: { x: 6, y: 1 },
+      })
       .setOrigin(0, 0.5)
       .setDepth(3);
-    mbItems.push(mbDesc);
+    itemsOut.push(mbBadge);
 
-    // Sisi Kanan: Tombol Aksi (Landscape) atau Badge Status
-    if (!isPort) {
-      const rightX = bounds.centerX + miniBossW / 2 - 105;
-      if (isBossUnlocked) {
+    const mbTitle = this.add
+      .text(textLeft, y - h * 0.02, titleText, {
+        fontFamily: '"Pixelify Sans", monospace',
+        fontSize: `${Math.max(13, Math.round(h * 0.19))}px`,
+        fontStyle: '700',
+        color: isUnlocked ? '#ffffff' : '#94a3b8',
+        wordWrap: { width: maxTextW },
+      })
+      .setOrigin(0, 0.5)
+      .setDepth(3);
+    itemsOut.push(mbTitle);
+
+    const mbDesc = this.add
+      .text(textLeft, y + h * 0.27, descText, {
+        fontFamily: '"Pixelify Sans", monospace',
+        fontSize: `${Math.max(9.5, Math.round(h * 0.12))}px`,
+        color: isUnlocked ? '#cbd5e1' : '#64748b',
+        wordWrap: { width: maxTextW },
+      })
+      .setOrigin(0, 0.5)
+      .setDepth(3);
+    itemsOut.push(mbDesc);
+
+    if (showRightCta) {
+      const rightX = x + w / 2 - 64;
+      if (isUnlocked) {
         const playBtn = this.add
-          .rectangle(rightX, miniBossY - miniBossCardH * 0.04, 160, Math.round(miniBossCardH * 0.44), 0x064e3b, 1)
-          .setStrokeStyle(1.8, 0x10b981)
+          .rectangle(rightX, y - h * 0.04, 102, Math.round(h * 0.42), btnFill, 1)
+          .setStrokeStyle(1.6, btnStroke)
           .setDepth(3);
-        mbItems.push(playBtn);
+        itemsOut.push(playBtn);
 
         const playText = this.add
-          .text(rightX, miniBossY - miniBossCardH * 0.04, 'TANTANG BOSS >', {
+          .text(rightX, y - h * 0.04, 'MAIN >', {
             fontFamily: '"Pixelify Sans", monospace',
-            fontSize: `${Math.max(12, Math.round(miniBossCardH * 0.16))}px`,
+            fontSize: `${Math.max(11, Math.round(h * 0.16))}px`,
             fontStyle: '700',
             color: '#ffffff',
           })
           .setOrigin(0.5)
           .setDepth(4);
-        mbItems.push(playText);
+        itemsOut.push(playText);
 
         const statusTag = this.add
-          .text(rightX, miniBossY + miniBossCardH * 0.3, 'TERBUKA', {
+          .text(rightX, y + h * 0.3, 'TERBUKA', {
             fontFamily: '"Pixelify Sans", monospace',
-            fontSize: `${Math.max(10, Math.round(miniBossCardH * 0.1))}px`,
+            fontSize: `${Math.max(9.5, Math.round(h * 0.1))}px`,
             fontStyle: '600',
             color: '#4ade80',
           })
           .setOrigin(0.5)
           .setDepth(4);
-        mbItems.push(statusTag);
+        itemsOut.push(statusTag);
       } else {
-        const lockGfx = this.add.graphics().setDepth(3);
-        const r = Math.max(9, Math.round(miniBossCardH * 0.1));
-        const lx = rightX;
-        const ly = miniBossY - r * 0.4;
-        lockGfx.lineStyle(2.2, 0x94a3b8, 0.85);
-        lockGfx.strokeCircle(lx, ly - r * 0.65, r * 0.55);
-        lockGfx.fillStyle(0x1e293b, 0.95);
-        lockGfx.fillRoundedRect(lx - r * 0.85, ly - r * 0.2, r * 1.7, r * 1.35, 3);
-        lockGfx.strokeRoundedRect(lx - r * 0.85, ly - r * 0.2, r * 1.7, r * 1.35, 3);
-        mbItems.push(lockGfx);
-
         const lockLabel = this.add
-          .text(rightX, miniBossY + r * 1.5, 'TERKUNCI', {
+          .text(rightX, y, 'TERKUNCI', {
             fontFamily: '"Jersey 15", monospace',
-            fontSize: `${Math.max(12, Math.round(miniBossCardH * 0.14))}px`,
+            fontSize: `${Math.max(12, Math.round(h * 0.15))}px`,
             color: '#64748b',
           })
           .setOrigin(0.5)
           .setDepth(3);
-        mbItems.push(lockLabel);
+        itemsOut.push(lockLabel);
       }
     }
 
-    // Interaksi Tombol / Kartu
-    if (isBossUnlocked) {
-      mbBox.setInteractive({ useHandCursor: true });
-      const startMiniBoss = () => {
-        stopMenuBGM();
-        this.scene.start('RunnerScene', {
-          episodeId: 6,
-          isLastEpisode: true,
-          mode: 'runner',
-        });
-      };
-      mbBox.on('pointerdown', startMiniBoss);
+    mbBox.setInteractive({ useHandCursor: true });
+    if (isUnlocked) {
+      mbBox.on('pointerdown', onLaunch);
       mbBox.on('pointerover', () => {
-        mbBox.setStrokeStyle(3, 0xffdd57, 1);
+        mbBox.setStrokeStyle(2.8, 0xffdd57, 1);
         mbBox.setFillStyle(0x241d3d, 1);
       });
       mbBox.on('pointerout', () => {
-        mbBox.setStrokeStyle(2.5, 0xa855f7, 0.95);
+        mbBox.setStrokeStyle(2.2, strokeUnlocked, 0.95);
         mbBox.setFillStyle(0x161226, 1);
       });
     } else {
-      mbBox.setInteractive({ useHandCursor: true });
       mbBox.on('pointerdown', () => {
         this.tweens.killTweensOf(mbBox);
         this.tweens.add({
           targets: mbBox,
-          x: bounds.centerX + 5,
+          x: x + 5,
           duration: 40,
           yoyo: true,
           repeat: 3,
-          onComplete: () => {
-            mbBox.setPosition(bounds.centerX, miniBossY);
-          },
+          onComplete: () => mbBox.setPosition(x, y),
         });
 
         if (this._lockedToast) {
@@ -531,22 +552,23 @@ export default class EpisodeSelectScene extends Phaser.Scene {
         }
         const toast = this.add
           .text(
-            bounds.centerX,
-            miniBossY,
-            'Selesaikan Episode 6 terlebih dahulu untuk membuka Mini Boss!',
+            x,
+            y,
+            'Selesaikan Episode 6 untuk membuka Bonus Mini Boss!',
             {
               fontFamily: '"Pixelify Sans", monospace',
-              fontSize: '13px',
+              fontSize: '12px',
               color: '#fca5a5',
               backgroundColor: '#1e1b4bee',
-              padding: { x: 14, y: 7 },
+              padding: { x: 12, y: 6 },
               align: 'center',
+              wordWrap: { width: Math.max(160, w - 24) },
             },
           )
           .setOrigin(0.5)
           .setDepth(10);
         this._lockedToast = toast;
-        mbItems.push(toast);
+        itemsOut.push(toast);
 
         this.time.delayedCall(1900, () => {
           if (toast?.active) {
@@ -560,8 +582,6 @@ export default class EpisodeSelectScene extends Phaser.Scene {
         });
       });
     }
-
-    this._miniBossItems = mbItems;
   }
 
   _repositionGrid() {

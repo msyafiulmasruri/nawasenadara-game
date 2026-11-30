@@ -78,6 +78,50 @@ class NpcDialogueLineResponse(BaseModel):
     line: str
 
 
+class MiniBossDialogueItem(BaseModel):
+    round: int
+    topic: str
+    npc_name: str
+    npc_line: str
+    context: str
+    guide_hint: str
+
+
+class MiniBossDialoguesResponse(BaseModel):
+    source: str
+    dialogues: list[MiniBossDialogueItem]
+
+
+class MiniBossEvaluateRequest(BaseModel):
+    text: str = Field(..., min_length=1, max_length=2000)
+    round: int = Field(default=1, ge=1, le=5)
+    topic: str | None = Field(default="", max_length=200)
+    npc_line: str | None = Field(default="", max_length=600)
+    current_emotion_tier: int = Field(default=2, ge=1, le=6)
+
+
+class MiniBossTierInfo(BaseModel):
+    id: int
+    label: EmotionLabel
+    name: str
+    description: str
+    color: str
+
+
+class MiniBossEvaluateResponse(BaseModel):
+    is_assertive: bool
+    score: int
+    feedback: str
+    boss_reaction: str
+    damage_boss: bool
+    damage_player: bool
+    detected_emotion: EmotionLabel
+    confidence: float
+    previous_emotion_tier: int
+    current_emotion_tier: int
+    tier_info: MiniBossTierInfo
+
+
 class HealthResponse(BaseModel):
     status: str
     model_loaded: bool

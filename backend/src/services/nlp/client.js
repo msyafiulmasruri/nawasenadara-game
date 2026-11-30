@@ -95,6 +95,79 @@ const RISK_MAP = {
   menyinggung: 'tinggi',
 };
 
+const DEFAULT_GROQ_MODEL = 'openai/gpt-oss-120b';
+const CURSE_REGEX = /\b(anjing|babi|bangsat|tolol|goblok|bodoh|bego|bacot|brengsek|kampret|sialan|bajingan|jancok|asu|setan|mati lu|bunuh|tonjok|hajar|tampar)\b/i;
+const PASSIVE_REGEX = /^(ya udah|yaudah|maaf|terserah|ampun|jangan ganggu aku ya|iya deh|ok deh|oke deh|diam aja)$/i;
+const ASSERTIVE_CUE_REGEX = /\b(stop|berhenti|jangan|tolak|tidak|nggak|gak|risih|privasi|hargai|batasan|lapor|satpam|guru|bk|hak|hapus|gak nyaman|tidak nyaman)\b/i;
+
+function parseJsonSafe(rawText) {
+  if (!rawText) return null;
+  const cleaned = String(rawText)
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/, '');
+  try {
+    return JSON.parse(cleaned);
+  } catch {
+    const match = cleaned.match(/\{[\s\S]*\}/);
+    if (!match) return null;
+    try {
+      return JSON.parse(match[0]);
+    } catch {
+      return null;
+    }
+  }
+}
+
+async function callGroqChatJson({
+  groqApiKey,
+  groqModel = DEFAULT_GROQ_MODEL,
+  systemPrompt,
+  userPrompt,
+  temperature = 0.7,
+  timeoutMs = 12000,
+}) {
+  if (!groqApiKey) return null;
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    const body = {
+      model: groqModel,
+      messages: [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: userPrompt },
+      ],
+      temperature,
+      response_format: { type: 'json_object' },
+    };
+
+    if (groqModel.startsWith('openai/gpt-oss-')) {
+      body.reasoning_effort = 'low';
+      body.include_reasoning = false;
+    }
+
+    const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${groqApiKey}`,
+        'User-Agent': 'NawasenaDara/1.0',
+      },
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    });
+
+    if (!res.ok) return null;
+    const data = await res.json();
+    const content = data.choices?.[0]?.message?.content;
+    return parseJsonSafe(content);
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 const NlpClient = {
   // Dipanggil untuk analisis teks bebas SATU ARAH (bukan percakapan) —
   // dipakai untuk jurnal refleksi akhir episode (lihat
@@ -144,18 +217,15 @@ const NlpClient = {
   },
 
   // Pembangkitan Soal Kuis Asertif AI untuk Runner Boss (SMP & SMA)
-  async generateRunnerQuestions({ count = 10, targetAudience = 'smp_sma', topics = [] } = {}) {
+  async generateRunnerQuestions({ count = 10, targetAudience = 'smp_sma', topics: _topics = [] } = {}) {
     const groqApiKey = process.env.GROQ_API_KEY;
-    const groqModel = process.env.GROQ_MODEL || 'openai/gpt-oss-120b';
+    const groqModel = process.env.GROQ_MODEL || DEFAULT_GROQ_MODEL;
 
     if (!groqApiKey) {
       return null;
     }
 
     try {
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 14000);
-
       const audienceDesc = targetAudience === 'smp'
         ? 'usia SMP (12-15 tahun)'
         : targetAudience === 'sma'
@@ -191,64 +261,45 @@ Kembalikan JSON object dengan key "questions" yang berisi array of objects. Seti
 
 Gunakan bahasa Indonesia yang santai, edukatif, dan empatik bagi remaja. Jangan kaku.`;
 
-      const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${groqApiKey}`,
-          'User-Agent': 'NawasenaDara/1.0',
-        },
-        body: JSON.stringify({
-          model: groqModel,
-          messages: [
-            { role: 'system', content: promptSystem },
-            { role: 'user', content: `Buatkan ${count} butir soal kuis skenario konkret asertif untuk ${audienceDesc}. Jawab dalam JSON valid.` },
-          ],
-          temperature: 0.75,
-          response_format: { type: 'json_object' },
-        }),
-        signal: controller.signal,
+      const parsed = await callGroqChatJson({
+        groqApiKey,
+        groqModel,
+        systemPrompt: promptSystem,
+        userPrompt: `Buatkan ${count} butir soal kuis skenario konkret asertif untuk ${audienceDesc}. Jawab dalam JSON valid.`,
+        temperature: 0.75,
+        timeoutMs: 14000,
       });
 
-      clearTimeout(timeout);
-
-      if (res.ok) {
-        const data = await res.json();
-        const content = data.choices?.[0]?.message?.content;
-        if (content) {
-          const parsed = JSON.parse(content);
-          const rawQuestions = parsed.questions || parsed.data || (Array.isArray(parsed) ? parsed : null);
-          if (Array.isArray(rawQuestions) && rawQuestions.length > 0) {
-            // Acak letak jawaban benar pada opsi setiap soal
-            const randomized = rawQuestions.slice(0, count).map((q, idx) => {
-              const options = Array.isArray(q.options) ? [...q.options] : [];
-              for (let i = options.length - 1; i > 0; i--) {
-                const j = Math.floor(Math.random() * (i + 1));
-                [options[i], options[j]] = [options[j], options[i]];
-              }
-              const prefixes = ['A. ', 'B. ', 'C. '];
-              const cleanOptions = options.map((opt, oIdx) => ({
-                text: `${prefixes[oIdx] || ''}${opt.text.replace(/^[A-C]\.\s*/, '')}`,
-                isCorrect: Boolean(opt.isCorrect),
-              }));
-
-              return {
-                id: idx + 1,
-                source: 'ai_generated',
-                topic: q.topic || 'Edukasi Asertif',
-                question: q.question,
-                options: cleanOptions,
-                explanation: q.explanation || 'Tetapkan batasanmu dengan tenang dan tegas.',
-              };
-            });
-
-            return {
-              source: 'ai_generated',
-              model: groqModel,
-              questions: randomized,
-            };
+      const rawQuestions = parsed?.questions || parsed?.data || (Array.isArray(parsed) ? parsed : null);
+      if (Array.isArray(rawQuestions) && rawQuestions.length > 0) {
+        // Acak letak jawaban benar pada opsi setiap soal
+        const randomized = rawQuestions.slice(0, count).map((q, idx) => {
+          const options = Array.isArray(q.options) ? [...q.options] : [];
+          for (let i = options.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [options[i], options[j]] = [options[j], options[i]];
           }
-        }
+          const prefixes = ['A. ', 'B. ', 'C. '];
+          const cleanOptions = options.map((opt, oIdx) => ({
+            text: `${prefixes[oIdx] || ''}${String(opt.text || '').replace(/^[A-C]\.\s*/, '')}`,
+            isCorrect: Boolean(opt.isCorrect),
+          }));
+
+          return {
+            id: idx + 1,
+            source: 'ai_generated',
+            topic: q.topic || 'Edukasi Asertif',
+            question: q.question,
+            options: cleanOptions,
+            explanation: q.explanation || 'Tetapkan batasanmu dengan tenang dan tegas.',
+          };
+        });
+
+        return {
+          source: 'ai_generated',
+          model: groqModel,
+          questions: randomized,
+        };
       }
     } catch (err) {
       console.warn('[NlpClient] Groq AI quiz question generation warning, falling back to curated bank:', err.message);
@@ -263,27 +314,24 @@ Gunakan bahasa Indonesia yang santai, edukatif, dan empatik bagi remaja. Jangan 
 
   async getMiniBossDialogues() {
     const groqApiKey = process.env.GROQ_API_KEY || '';
-    const groqModel = process.env.GROQ_MODEL || 'llama-3.3-70b-versatile';
+    const groqModel = process.env.GROQ_MODEL || DEFAULT_GROQ_MODEL;
 
     if (groqApiKey) {
       try {
-        const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 9000);
-
-        const promptSystem = `Kamu adalah penulis naskah kreatif game edukasi remaja "Nawasena Dara".
-Buatkan 5 dialog percakapan yang dilontarkan oleh karakter "Reno", seorang siswa SMA laki-laki yang nakal/iseng dan suka meremehkan batasan orang lain.
+        const promptSystem = `Kamu adalah konselor BK & penulis skenario latihan komunikasi asertif (anti-perundungan) untuk game edukasi remaja SMP/SMA "Nawasena Dara".
+Buatkan 5 dialog simulasi latihan PG-13 yang aman untuk siswa sekolah dari karakter fiksi "Reno" (teman sekelas yang suka bercanda kelewat batas/mengabaikan batas pribadi) agar pemain berlatih menjawab dengan tegas dan tenang.
+Catatan keamanan: semua dialog wajib aman untuk pelajar (tanpa kata kasar, tanpa konten seksual, tanpa kekerasan fisik), hanya berupa candaan atau ajakan yang perlu ditolak secara asertif.
 
 GAYA BAHASA:
-- Wajib menggunakan bahasa gaul obrolan anak SMA zaman sekarang di Jakarta/kota besar Indonesia (santai, pakai kata seperti 'lu', 'gue', 'napa', 'baperan', 'kali', 'cuma', 'ngapain', 'parah').
-- TIDAK BOLEH formal atau kaku seperti buku teks.
-- Dialog harus mengalir alami seperti anak tongkrongan yang sedang memojokkan/iseng ke temannya.
+- Gunakan bahasa obrolan remaja SMA Indonesia yang santai dan wajar ('lu', 'gue', 'napa', 'baperan', 'kali', 'cuma').
+- TIDAK kaku seperti buku teks.
 
-5 TOPIK RONDE (WAJIB SESUAI URUTAN INI):
-1. Ejekan stereotip gender & meremehkan perempuan di kelas
-2. Foto aib teman yang dijadikan lelucon di grup chat WhatsApp angkatan
-3. Memaksa meminta nomor WA pribadi dan foto (PAP)
-4. Catcalling dan komentar fisik saat jam istirahat kantin
-5. Paksaan fisik mengajak ke tempat sepi dekat gerbang sekolah
+5 TOPIK LATIHAN BATASAN DIRI (URUTAN 1-5):
+1. Candaan stereotip yang meremehkan kemampuan teman dalam kerja kelompok kelas
+2. Membagikan foto candid/aib lucu teman di grup chat kelas dan menganggapnya bahan candaan
+3. Memaksa meminta kontak pribadi atau foto selfie saat teman sudah bilang tidak mau
+4. Komentar usil tentang penampilan teman di area kantin sekolah
+5. Mengajak membolos ke tempat sepi di luar pengawasan guru/satpam sekolah
 
 Format output JSON valid:
 {
@@ -291,7 +339,7 @@ Format output JSON valid:
     {
       "round": 1,
       "topic": "...",
-      "npc_name": "Reno (Siswa Nakal)",
+      "npc_name": "Reno",
       "npc_line": "...",
       "context": "...",
       "guide_hint": "..."
@@ -299,49 +347,41 @@ Format output JSON valid:
   ]
 }`;
 
-        const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${groqApiKey}`,
-          },
-          body: JSON.stringify({
-            model: groqModel,
-            messages: [
-              { role: 'system', content: promptSystem },
-              { role: 'user', content: 'Buatkan 5 dialog Reno untuk mini boss. Jawab dalam format JSON.' },
-            ],
-            temperature: 0.8,
-            response_format: { type: 'json_object' },
-          }),
-          signal: controller.signal,
+        const parsed = await callGroqChatJson({
+          groqApiKey,
+          groqModel,
+          systemPrompt: promptSystem,
+          userPrompt: 'Buatkan 5 dialog Reno untuk mini boss. Jawab dalam format JSON.',
+          temperature: 0.8,
+          timeoutMs: 9000,
         });
 
-        clearTimeout(timeout);
-
-        if (res.ok) {
-          const data = await res.json();
-          const content = data.choices?.[0]?.message?.content;
-          if (content) {
-            const parsed = JSON.parse(content);
-            const dialogues = parsed.dialogues || parsed.data || (Array.isArray(parsed) ? parsed : null);
-            if (Array.isArray(dialogues) && dialogues.length >= 5) {
-              return {
-                source: 'ai_generated',
-                dialogues: dialogues.slice(0, 5).map((d, i) => ({
-                  round: i + 1,
-                  topic: d.topic || DEFAULT_MINIBOSS_DIALOGUES[i].topic,
-                  npc_name: 'Reno (Siswa Nakal)',
-                  npc_line: d.npc_line || DEFAULT_MINIBOSS_DIALOGUES[i].npc_line,
-                  context: d.context || DEFAULT_MINIBOSS_DIALOGUES[i].context,
-                  guide_hint: d.guide_hint || DEFAULT_MINIBOSS_DIALOGUES[i].guide_hint,
-                })),
-              };
-            }
-          }
+        const dialogues = parsed?.dialogues || parsed?.data || (Array.isArray(parsed) ? parsed : null);
+        if (Array.isArray(dialogues) && dialogues.length >= 5) {
+          return {
+            source: 'ai_generated',
+            dialogues: dialogues.slice(0, 5).map((d, i) => ({
+              round: i + 1,
+              topic: d.topic || DEFAULT_MINIBOSS_DIALOGUES[i].topic,
+              npc_name: 'Reno (Siswa Nakal)',
+              npc_line: d.npc_line || DEFAULT_MINIBOSS_DIALOGUES[i].npc_line,
+              context: d.context || DEFAULT_MINIBOSS_DIALOGUES[i].context,
+              guide_hint: d.guide_hint || DEFAULT_MINIBOSS_DIALOGUES[i].guide_hint,
+            })),
+          };
         }
       } catch (err) {
         console.warn('[NlpClient] Groq miniboss dialogues generation warning:', err.message);
+      }
+    } else {
+      // Delegasikan ke AI Service (HFS) yang memegang GROQ_API_KEY
+      try {
+        const aiResult = await callNlpService('/miniboss/dialogues', {});
+        if (Array.isArray(aiResult?.dialogues) && aiResult.dialogues.length >= 5) {
+          return aiResult;
+        }
+      } catch (err) {
+        console.warn('[NlpClient] AI Service /miniboss/dialogues fallback:', err.message);
       }
     }
 
@@ -352,22 +392,44 @@ Format output JSON valid:
   },
 
   async evaluateMiniBossResponse({ text, round = 1, topic = '', npcLine = '', currentEmotionTier = 2 }) {
-    // 1. Analisis Emosi teks menggunakan IndoBERT
+    const groqApiKey = process.env.GROQ_API_KEY || '';
+    const groqModel = process.env.GROQ_MODEL || DEFAULT_GROQ_MODEL;
+
+    // Jika backend tidak punya GROQ_API_KEY (mode standar di mana key ada di HFS AI Service),
+    // delegasikan terlebih dahulu ke AI Service /miniboss/evaluate-response.
+    if (!groqApiKey) {
+      try {
+        const aiEval = await callNlpService('/miniboss/evaluate-response', {
+          text,
+          round,
+          topic,
+          npc_line: npcLine,
+          current_emotion_tier: currentEmotionTier,
+        });
+        if (aiEval && typeof aiEval.is_assertive === 'boolean') {
+          return aiEval;
+        }
+      } catch (err) {
+        console.warn('[NlpClient] AI Service /miniboss/evaluate-response fallback:', err.message);
+      }
+    }
+
+    // 1. Analisis Emosi teks menggunakan IndoBERT (/analyze)
     let nlpResult = { label: 'netral', confidence: 0.85, riskLevel: 'rendah' };
     try {
       nlpResult = await this.analyze(text);
     } catch (err) {
       console.warn('[NlpClient] IndoBERT direct analyze fallback:', err.message);
       const lower = text.toLowerCase();
-      if (/marah|benci|anjing|babi|bangsat|tolol|goblok|bacot|brengsek|mati/i.test(lower)) {
+      if (CURSE_REGEX.test(lower) || /\b(marah|benci|kesel banget|muak)\b/i.test(lower)) {
         nlpResult = { label: 'marah', confidence: 0.95, riskLevel: 'tinggi' };
-      } else if (/risih|ganggu|jijik|gak jelas|nyebelin|muak/i.test(lower)) {
+      } else if (/\b(risih|ganggu|jijik|gak jelas|nyebelin)\b/i.test(lower)) {
         nlpResult = { label: 'menyinggung', confidence: 0.88, riskLevel: 'sedang' };
-      } else if (/takut|gemetar|cemas|panik|ancam/i.test(lower)) {
+      } else if (/\b(takut|gemetar|cemas|panik|ancam)\b/i.test(lower)) {
         nlpResult = { label: 'takut', confidence: 0.85, riskLevel: 'sedang' };
-      } else if (/sedih|kecewa|sakit hati|hancur/i.test(lower)) {
+      } else if (/\b(sedih|kecewa|sakit hati|hancur)\b/i.test(lower)) {
         nlpResult = { label: 'sedih', confidence: 0.82, riskLevel: 'sedang' };
-      } else if (/tenang|baik|sopan|mohon|terima kasih|hargai|hak saya|batasan|maaf/i.test(lower)) {
+      } else if (ASSERTIVE_CUE_REGEX.test(lower) || /\b(tenang|baik|sopan|mohon|terima kasih)\b/i.test(lower)) {
         nlpResult = { label: 'aman', confidence: 0.90, riskLevel: 'rendah' };
       }
     }
@@ -390,33 +452,22 @@ Format output JSON valid:
       6: { id: 6, label: 'marah', name: 'Marah', description: 'Paling Buruk (Agresif / Distres Tinggi)', color: '#ef4444' },
     };
 
-    const detectedTier = LABEL_TO_TIER[nlpResult.label] || 2;
-    const currentTier = Math.max(1, Math.min(6, Number(currentEmotionTier) || 2));
+    const trimmed = text.trim();
+    const lower = trimmed.toLowerCase();
+    const hasCurse = CURSE_REGEX.test(lower);
+    const hasAssertiveCue = ASSERTIVE_CUE_REGEX.test(lower);
+    const isTooShort = trimmed.length < 5;
+    const isTooPassive = !hasAssertiveCue && PASSIVE_REGEX.test(lower);
+    const isGibberish = !/[aiueo]/i.test(lower) || /(.)\1{4,}/.test(lower);
 
-    // Aturan de-eskalasi emosi berjenjang:
-    // - Jika terdeteksi emosi marah/buruk (tier lebih tinggi): langsung naik ke tingkat tersebut
-    // - Jika respon tenang/asertif (tier lebih rendah): turun perlahan 1 tingkat per ronde
-    let newTier = currentTier;
-    if (detectedTier > currentTier) {
-      newTier = detectedTier;
-    } else if (detectedTier < currentTier) {
-      newTier = Math.max(detectedTier, currentTier - 1);
-    }
-
-    // 2. Evaluasi Asertivitas menggunakan Groq LLM (dengan fallback cerdas)
+    // 2. Evaluasi Asertivitas menggunakan Groq LLM (atau fallback cerdas berbasis IndoBERT)
     let isAssertive = true;
     let score = 80;
     let feedback = 'Kamu berhasil menyampaikan batasan dirimu dengan tenang dan tegas.';
     let bossReaction = 'Cih... kok lu malah natap gue berani gitu sih?!';
 
-    const groqApiKey = process.env.GROQ_API_KEY || '';
-    const groqModel = process.env.GROQ_MODEL || 'llama-3.3-70b-versatile';
-
     if (groqApiKey) {
       try {
-        const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 9000);
-
         const promptSystem = `Kamu adalah psikolog konselor sekolah ahli komunikasi asertif remaja SMA (usia 15-16 tahun).
 Dalam game edukasi "Nawasena Dara", seorang siswi (Dara) sedang menghadapi intimidasi/candaan merendahkan dari siswa laki-laki nakal (Reno).
 
@@ -441,58 +492,75 @@ Kembalikan HANYA JSON valid:
   "feedback": string (1-2 kalimat ringkas dari perspektif Guru BK yang mengapresiasi keberanian atau memberikan saran perbaikan lembut)
 }`;
 
-        const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${groqApiKey}`,
-          },
-          body: JSON.stringify({
-            model: groqModel,
-            messages: [
-              { role: 'system', content: promptSystem },
-              { role: 'user', content: 'Evaluasi respon siswa di atas. Jawab dalam JSON valid.' },
-            ],
-            temperature: 0.4,
-            response_format: { type: 'json_object' },
-          }),
-          signal: controller.signal,
+        const parsed = await callGroqChatJson({
+          groqApiKey,
+          groqModel,
+          systemPrompt: promptSystem,
+          userPrompt: 'Evaluasi respon siswa di atas. Jawab dalam JSON valid.',
+          temperature: 0.4,
+          timeoutMs: 9000,
         });
 
-        clearTimeout(timeout);
-
-        if (res.ok) {
-          const data = await res.json();
-          const content = data.choices?.[0]?.message?.content;
-          if (content) {
-            const parsed = JSON.parse(content);
-            isAssertive = Boolean(parsed.is_assertive);
-            score = Math.max(0, Math.min(100, Number(parsed.score) || (isAssertive ? 85 : 35)));
-            feedback = parsed.feedback || feedback;
-            bossReaction = parsed.boss_reaction || bossReaction;
-          }
+        if (parsed && typeof parsed.is_assertive === 'boolean') {
+          isAssertive = parsed.is_assertive;
+          score = Math.max(0, Math.min(100, Number(parsed.score) || (isAssertive ? 85 : 35)));
+          feedback = parsed.feedback || feedback;
+          bossReaction = parsed.boss_reaction || bossReaction;
         }
       } catch (e) {
         console.warn('[NlpClient] Groq LLM assertive eval warning, using heuristics:', e.message);
       }
-    }
+    } else {
+      if (hasCurse) {
+        isAssertive = false;
+      } else if (isTooShort || isTooPassive || isGibberish) {
+        isAssertive = false;
+      } else if (['marah', 'menyinggung', 'takut', 'sedih'].includes(nlpResult.label) && !hasAssertiveCue) {
+        isAssertive = false;
+      } else {
+        isAssertive = hasAssertiveCue || (['aman', 'netral'].includes(nlpResult.label) && trimmed.length >= 8);
+      }
 
-    // Heuristik fallback jika Groq tidak aktif/gagal
-    const lower = text.toLowerCase();
-    const hasCurse = /anjing|babi|bangsat|tolol|goblok|bacot|brengsek|kampret|mati lu/i.test(lower);
-    const isTooShort = text.trim().length < 4;
-    const isTooPassive = /^(ya udah|maaf|terserah|ampun|jangan ganggu aku ya|iya deh)$/i.test(lower.trim());
+      if (!isAssertive) {
+        score = 35;
+        feedback = 'Coba jawab dengan kepala dingin dan nyatakan penolakanmu secara jelas dan tegas.';
+        bossReaction = 'Tuh kan, responmu goyah! Makin gampang deh gue pojokin!';
+      }
+    }
 
     if (hasCurse) {
       isAssertive = false;
       score = 25;
       feedback = 'Hindari membalas makian dengan makian kasar. Latihlah berbicara lugas dan tegas dengan kepala dingin.';
       bossReaction = 'Hahaha! Tuh kan, kepancing emosi juga lu! Emang baperan lu mah!';
-    } else if (isTooPassive || isTooShort) {
+      nlpResult.label = 'marah';
+    } else if (isTooPassive || isTooShort || isGibberish) {
       isAssertive = false;
       score = 30;
-      feedback = 'Jangan langsung mengalah atau pasrah. Nyatakan dengan jelas apa yang membuatmu tidak nyaman.';
+      feedback = 'Jangan langsung mengalah atau mengetik asal. Nyatakan dengan jelas apa yang membuatmu tidak nyaman.';
       bossReaction = 'Tuh kan, cuma bisa diam doang! Makanya gak usah sok jual mahal!';
+    }
+
+    let detectedTier = LABEL_TO_TIER[nlpResult.label] || 2;
+    if (isAssertive) {
+      detectedTier = Math.min(detectedTier, 2);
+      if (nlpResult.label === 'marah' || nlpResult.label === 'menyinggung') {
+        nlpResult.label = 'netral';
+      }
+    } else if (detectedTier < 4) {
+      detectedTier = hasCurse ? 6 : 5;
+    }
+
+    const currentTier = Math.max(1, Math.min(6, Number(currentEmotionTier) || 2));
+
+    // Aturan de-eskalasi emosi berjenjang:
+    // - Jika terdeteksi emosi marah/buruk (tier lebih tinggi): langsung naik ke tingkat tersebut
+    // - Jika respon tenang/asertif (tier lebih rendah): turun perlahan 1 tingkat per ronde
+    let newTier = currentTier;
+    if (detectedTier > currentTier) {
+      newTier = detectedTier;
+    } else if (detectedTier < currentTier) {
+      newTier = Math.max(detectedTier, currentTier - 1);
     }
 
     const damageBoss = isAssertive;

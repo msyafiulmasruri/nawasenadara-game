@@ -171,6 +171,10 @@ export default class BootScene extends Phaser.Scene {
     this.load.image('runner-drone', '/sprites/runner-drone.png?v=2');
     this.load.image('runner-road', '/sprites/runner-road.jpg?v=2');
 
+    // Cutscene Mini Boss Close-up Face-to-Face & Reaksi (Konfrontasi Reno)
+    this.load.image('miniboss-confrontation-cg', '/scenes/miniboss-confrontation-cg.jpg');
+    this.load.image('miniboss-defeated-cg', '/scenes/miniboss-defeated-cg.jpg');
+
     // --- Potret NPC pendukung cerita (config/npcs.js) ---
     // Sama seperti background episode: kalau suatu episode belum punya
     // NPC terdaftar di sana, ya tidak ada apa pun yang di-load untuk
@@ -247,7 +251,7 @@ export default class BootScene extends Phaser.Scene {
 
     let targetScene = this.game.registry.get('initialScene') || 'TitleScene';
     let targetData = this.game.registry.get('initialData') || {};
-    if (targetScene === 'MiniBossScene' || targetScene === 'FinalBossScene') {
+    if (targetScene === 'FinalBossScene') {
       targetScene = 'RunnerScene';
       targetData = { episodeId: 6, isLastEpisode: true, mode: 'runner', ...targetData };
     }

@@ -5,7 +5,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import get_settings
-from app.routers import analyze, chat, dialogue
+from app.routers import analyze, chat, dialogue, miniboss
 from app.schemas import HealthResponse
 from app.services.groq_client import get_groq_client
 from app.services.sentiment_model import get_sentiment_model
@@ -68,6 +68,7 @@ def create_app() -> FastAPI:
     app.include_router(analyze.router)
     app.include_router(chat.router)
     app.include_router(dialogue.router)
+    app.include_router(miniboss.router)
 
     @app.get("/health", response_model=HealthResponse, tags=["System"])
     def health() -> HealthResponse:

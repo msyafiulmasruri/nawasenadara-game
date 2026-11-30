@@ -15,6 +15,7 @@ import Episode3Scene from './scenes/Episode3Scene';
 import Episode4Scene from './scenes/Episode4Scene';
 import Episode5Scene from './scenes/Episode5Scene';
 import Episode6Scene from './scenes/Episode6Scene';
+import MiniBossScene from './scenes/MiniBossScene';
 import RunnerScene from './scenes/RunnerScene';
 import StoryEpisodeScene from './scenes/StoryEpisodeScene';
 import { WORLD_WIDTH, WORLD_HEIGHT } from './config/gameConfig';
@@ -78,10 +79,10 @@ export default function PhaserGame({ initialScene, initialData }) {
     // di sisi client saja (tidak boleh di-import biasa di top-level).
     let destroyed = false;
 
-    // Deteksi scene awal dari prop atau URL query string (mis. /game?mode=boss atau /game?scene=RunnerScene)
+    // Deteksi scene awal dari prop atau URL query string (mis. /game?mode=runner atau /game?mode=reno)
     let resolvedScene = initialScene;
     let resolvedData = initialData;
-    if (resolvedScene === 'FinalBossScene' || resolvedScene === 'MiniBossScene') {
+    if (resolvedScene === 'FinalBossScene') {
       resolvedScene = 'RunnerScene';
       resolvedData = { episodeId: 6, isLastEpisode: true, mode: 'runner' };
     }
@@ -89,7 +90,10 @@ export default function PhaserGame({ initialScene, initialData }) {
       try {
         const params = new URLSearchParams(window.location.search);
         const mode = params.get('mode') || params.get('scene');
-        if (mode === 'boss' || mode === 'FinalBossScene' || mode === 'miniboss' || mode === 'MiniBossScene' || mode === 'runner' || mode === 'dino' || mode === 'RunnerScene') {
+        if (mode === 'MiniBossScene' || mode === 'reno' || mode === 'typing' || mode === 'miniboss-reno') {
+          resolvedScene = 'MiniBossScene';
+          resolvedData = { episodeId: 6, isLastEpisode: true };
+        } else if (mode === 'boss' || mode === 'FinalBossScene' || mode === 'miniboss' || mode === 'runner' || mode === 'dino' || mode === 'RunnerScene') {
           resolvedScene = 'RunnerScene';
           resolvedData = { episodeId: 6, isLastEpisode: true, mode: 'runner' };
         } else if (mode) {
@@ -127,6 +131,7 @@ export default function PhaserGame({ initialScene, initialData }) {
           Episode4Scene,
           Episode5Scene,
           Episode6Scene,
+          MiniBossScene,
           RunnerScene,
           StoryEpisodeScene,
         ],

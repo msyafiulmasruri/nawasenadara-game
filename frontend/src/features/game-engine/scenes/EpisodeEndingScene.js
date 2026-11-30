@@ -306,6 +306,29 @@ const REPORT_CSS = `
 .nd-report-finish-btn:active {
   transform: translateY(1px);
 }
+.nd-report-secondary-btn {
+  font-family: 'Pixelify Sans', monospace;
+  font-size: clamp(14px, 1.5vw, 17px);
+  font-weight: 600;
+  color: #cbd5e1;
+  background: rgba(30, 41, 59, 0.85);
+  border: 1.5px solid #475569;
+  border-radius: 8px;
+  padding: 8px 24px;
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+.nd-report-secondary-btn:hover {
+  background: rgba(51, 65, 85, 0.95);
+  border-color: #94a3b8;
+  color: #ffffff;
+}
+.nd-report-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
 
 @media (max-height: 520px) {
   #nd-report-root {
@@ -450,6 +473,10 @@ export default class EpisodeEndingScene extends Phaser.Scene {
     const { width, height } = syncGameSizeToOrientation(this);
 
     if (this.showReportOnly) {
+      this.events.once('shutdown', () => {
+        this._cleanupFinalReport();
+        this._cleanupMiniBossModal();
+      });
       this._showFinalReportLandscape(() => {
         this.scene.start('EpisodeSelectScene');
       });
@@ -1108,8 +1135,10 @@ export default class EpisodeEndingScene extends Phaser.Scene {
     }
   }
 
-  _showFinalReportLandscape(onCloseCallback = null) {
+  _showFinalReportLandscape(onCloseCallback = null, options = {}) {
     if (!this._isSceneValid()) return;
+
+    const { showBonusButton = false } = options;
 
     this._stage = 'final_report';
     this._finalReportOnClose = onCloseCallback;
@@ -1139,7 +1168,7 @@ export default class EpisodeEndingScene extends Phaser.Scene {
 
     const reportData = getFullAspectReport();
 
-    // Bangun elemen HTML kartu rapor
+    // Bangun elemen HTML kartu rapor (khusus Episode 1-6; Mini Boss tidak masuk evaluasi rapor)
     const cardsHtml = EPISODES.map((ep) => {
       const data = reportData[ep.id];
       const fulfilled = data ? data.fulfilledCount : 3;
@@ -1173,6 +1202,13 @@ export default class EpisodeEndingScene extends Phaser.Scene {
       `;
     }).join('');
 
+    const primaryLabel = showBonusButton
+      ? 'LANJUT KE PILIHAN BONUS MINI BOSS &gt;'
+      : 'KEMBALI KE PILIH EPISODE &gt;';
+    const secondaryLabel = showBonusButton
+      ? 'Selesai &amp; Kembali ke Pilih Episode'
+      : 'Pilih Tantangan Bonus Mini Boss';
+
     const root = document.createElement('div');
     root.id = REPORT_ROOT_ID;
     root.innerHTML = `
@@ -1180,7 +1216,7 @@ export default class EpisodeEndingScene extends Phaser.Scene {
         <div class="nd-report-header">
           <span class="nd-report-tag">RAPOR 6 EPISODE</span>
           <h1 class="nd-report-title">CAPAIAN EVALUASI 6 EPISODE - NAWASENA DARA</h1>
-          <p class="nd-report-subtitle">Rangkuman pemenuhan langkah tujuan di setiap episode perjalananmu di sekolah:</p>
+          <p class="nd-report-subtitle">Rangkuman pemenuhan langkah tujuan di setiap episode (Episode 1 - 6):</p>
         </div>
 
         <div class="nd-report-grid">
@@ -1194,9 +1230,14 @@ export default class EpisodeEndingScene extends Phaser.Scene {
           </p>
         </div>
 
-        <button id="nd-report-finish-btn" class="nd-report-finish-btn" type="button">
-          SELESAI &amp; KEMBALI KE MENU UTAMA &gt;
-        </button>
+        <div class="nd-report-actions">
+          <button id="nd-report-finish-btn" class="nd-report-finish-btn" type="button">
+            ${primaryLabel}
+          </button>
+          <button id="nd-report-secondary-btn" class="nd-report-secondary-btn" type="button">
+            ${secondaryLabel}
+          </button>
+        </div>
       </div>
     `;
 
@@ -1208,14 +1249,32 @@ export default class EpisodeEndingScene extends Phaser.Scene {
     });
 
     const finishBtn = root.querySelector('#nd-report-finish-btn');
+    const secondaryBtn = root.querySelector('#nd-report-secondary-btn');
+
     if (finishBtn) {
       finishBtn.addEventListener('click', () => {
         finishBtn.disabled = true;
+        if (secondaryBtn) secondaryBtn.disabled = true;
         this._cleanupFinalReport();
         if (typeof onCloseCallback === 'function') {
           onCloseCallback();
         } else {
+          this.audioManager?.stopBGM?.();
           this.scene.start('EpisodeSelectScene');
+        }
+      });
+    }
+
+    if (secondaryBtn) {
+      secondaryBtn.addEventListener('click', () => {
+        secondaryBtn.disabled = true;
+        if (finishBtn) finishBtn.disabled = true;
+        this._cleanupFinalReport();
+        if (showBonusButton) {
+          this.audioManager?.stopBGM?.();
+          this.scene.start('EpisodeSelectScene');
+        } else {
+          this._showMiniBossTransition();
         }
       });
     }
@@ -1320,7 +1379,12 @@ export default class EpisodeEndingScene extends Phaser.Scene {
     // tanpa memunculkan layar suruh mengulang lagi.
     if (this.isLastEpisode || this.episodeId === 6) {
       completeEpisode(this.episodeId, this.choices, this.endingKey);
-      this._showMiniBossTransition();
+      this._showFinalReportLandscape(
+        () => {
+          this._showMiniBossTransition();
+        },
+        { showBonusButton: true },
+      );
       return;
     }
 
@@ -1347,13 +1411,14 @@ export default class EpisodeEndingScene extends Phaser.Scene {
       position: fixed;
       inset: 0;
       z-index: 8900;
-      background: radial-gradient(circle at center, rgba(15, 23, 42, 0.94), rgba(5, 5, 15, 0.98));
+      background: radial-gradient(circle at center, rgba(15, 23, 42, 0.95), rgba(5, 5, 15, 0.98));
       backdrop-filter: blur(8px);
       -webkit-backdrop-filter: blur(8px);
       display: flex;
       align-items: center;
       justify-content: center;
-      padding: 16px;
+      padding: 14px;
+      overflow-y: auto;
       font-family: 'Pixelify Sans', system-ui, -apple-system, sans-serif;
       color: #f8fafc;
       animation: ndFadeIn 0.25s ease-out forwards;
@@ -1366,41 +1431,44 @@ export default class EpisodeEndingScene extends Phaser.Scene {
           to { opacity: 1; transform: scale(1); }
         }
         .nd-mb-card {
-          width: min(620px, 94vw);
-          background: rgba(15, 23, 42, 0.96);
+          width: min(760px, 95vw);
+          max-height: 92dvh;
+          overflow-y: auto;
+          background: rgba(15, 23, 42, 0.97);
           border: 2px solid #818cf8;
           border-radius: 12px;
-          padding: 24px 28px 22px;
-          box-shadow: 0 12px 40px rgba(0, 0, 0, 0.65), 0 0 24px rgba(129, 140, 248, 0.2);
+          padding: 20px 24px 18px;
+          box-shadow: 0 12px 40px rgba(0, 0, 0, 0.65), 0 0 24px rgba(129, 140, 248, 0.22);
           display: flex;
           flex-direction: column;
-          gap: 14px;
+          gap: 12px;
           text-align: center;
           box-sizing: border-box;
+          margin: auto;
         }
         .nd-mb-badge {
           align-self: center;
           background: #ffdd57;
           color: #0f172a;
           font-family: 'Jersey 15', monospace;
-          font-size: 16px;
+          font-size: 15px;
           font-weight: 700;
           letter-spacing: 0.08em;
-          padding: 4px 14px;
+          padding: 3px 14px;
           border-radius: 4px;
           display: inline-block;
         }
         .nd-mb-title {
           font-family: 'Pixelify Sans', monospace;
-          font-size: clamp(22px, 3.5vw, 28px);
+          font-size: clamp(20px, 3vw, 26px);
           font-weight: 700;
           color: #ffffff;
           margin: 0;
           letter-spacing: 0.04em;
         }
         .nd-mb-desc {
-          font-size: clamp(14px, 1.8vw, 16px);
-          line-height: 1.6;
+          font-size: clamp(13px, 1.6vw, 15px);
+          line-height: 1.5;
           color: #cbd5e1;
           margin: 0;
           text-align: center;
@@ -1409,52 +1477,127 @@ export default class EpisodeEndingScene extends Phaser.Scene {
           color: #fef08a;
           font-weight: 700;
         }
-        .nd-mb-box {
-          background: rgba(30, 41, 59, 0.7);
-          border: 1px solid #475569;
-          border-radius: 8px;
-          padding: 12px 16px;
+        .nd-mb-options {
+          display: grid;
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+          gap: 12px;
           text-align: left;
-          font-size: clamp(13px, 1.6vw, 15px);
-          color: #e2e8f0;
-          line-height: 1.5;
+        }
+        @media (max-width: 640px) {
+          .nd-mb-options {
+            grid-template-columns: 1fr;
+          }
+        }
+        .nd-mb-opt {
+          background: rgba(30, 41, 59, 0.78);
+          border: 1.5px solid #475569;
+          border-radius: 10px;
+          padding: 14px 16px;
+          display: flex;
+          flex-direction: column;
+          justify-content: space-between;
+          gap: 10px;
+          transition: border-color 0.16s ease, transform 0.16s ease;
+        }
+        .nd-mb-opt:hover {
+          border-color: #a855f7;
+          transform: translateY(-2px);
+        }
+        .nd-mb-opt-tag {
+          font-family: 'Jersey 15', monospace;
+          font-size: 13px;
+          letter-spacing: 0.06em;
+          color: #ffdd57;
+        }
+        .nd-mb-opt-title {
+          font-size: clamp(16px, 2vw, 18px);
+          font-weight: 700;
+          color: #ffffff;
+          margin: 2px 0 4px;
+        }
+        .nd-mb-opt-desc {
+          font-size: 13px;
+          line-height: 1.45;
+          color: #cbd5e1;
+          margin: 0;
         }
         .nd-mb-btn {
+          width: 100%;
           font-family: 'Pixelify Sans', monospace;
-          font-size: clamp(17px, 2.2vw, 20px);
+          font-size: clamp(14px, 1.8vw, 16px);
           font-weight: 700;
           color: #ffffff;
           background: linear-gradient(135deg, #16a34a, #15803d);
-          border: 2px solid #86efac;
+          border: 1.5px solid #86efac;
           border-radius: 8px;
-          padding: 12px 28px;
+          padding: 10px 14px;
           cursor: pointer;
-          letter-spacing: 0.04em;
-          box-shadow: 0 4px 18px rgba(22, 163, 74, 0.45);
-          transition: transform 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
-          align-self: center;
-          margin-top: 4px;
+          letter-spacing: 0.03em;
+          box-shadow: 0 4px 16px rgba(22, 163, 74, 0.4);
+          transition: transform 0.14s ease, filter 0.14s ease;
+        }
+        .nd-mb-btn--reno {
+          background: linear-gradient(135deg, #7c3aed, #5b21b6);
+          border-color: #c4b5fd;
+          box-shadow: 0 4px 16px rgba(124, 58, 237, 0.4);
         }
         .nd-mb-btn:hover {
-          transform: translateY(-2px);
-          background: linear-gradient(135deg, #22c55e, #16a34a);
-          box-shadow: 0 6px 24px rgba(34, 197, 94, 0.6);
+          transform: translateY(-1px);
+          filter: brightness(1.1);
         }
-        .nd-mb-btn:active {
-          transform: translateY(1px);
+        .nd-mb-skip-btn {
+          align-self: center;
+          background: transparent;
+          border: 1px solid #475569;
+          border-radius: 6px;
+          color: #94a3b8;
+          font-family: 'Pixelify Sans', monospace;
+          font-size: 13px;
+          font-weight: 600;
+          padding: 7px 18px;
+          cursor: pointer;
+          transition: color 0.14s ease, border-color 0.14s ease;
+        }
+        .nd-mb-skip-btn:hover {
+          color: #ffffff;
+          border-color: #94a3b8;
         }
       </style>
       <div class="nd-mb-card">
-        <div class="nd-mb-badge">EPISODE SPESIAL TERBUKA</div>
-        <h2 class="nd-mb-title">TANTANGAN AKHIR: MINI BOSS RUNNER</h2>
+        <div class="nd-mb-badge">EPISODE BONUS TERBUKA</div>
+        <h2 class="nd-mb-title">PILIH TANTANGAN BONUS MINI BOSS</h2>
         <p class="nd-mb-desc">
-          Dara berhasil menuntaskan Episode 6! Namun <span class="nd-mb-highlight">Bayangan Intimidasi</span> menghadang jalan keluar sekolah.
+          Selamat! Rapor evaluasi <span class="nd-mb-highlight">Episode 1 - 6</span> sudah tersimpan.
+          Sebagai tantangan bonus penutup, pilih mode Mini Boss yang ingin kamu mainkan:
         </p>
-        <div class="nd-mb-box">
-          🏃 Lari dan lompati duri bayangan serta drone pengintai! Kumpulkan <strong>Serpihan Kebenaran</strong>, jawab kuis asertif dengan tepat, lalu lepaskan <strong>Ledakan Keberanian</strong> untuk menaklukkan Mini Boss!
+        <div class="nd-mb-options">
+          <div class="nd-mb-opt">
+            <div>
+              <div class="nd-mb-opt-tag">BONUS MINI BOSS 1 • RUNNER</div>
+              <div class="nd-mb-opt-title">Sprint of Truth</div>
+              <p class="nd-mb-opt-desc">
+                Lari menembus koridor sekolah, lompati duri &amp; drone pengintai, lalu kalahkan Bayangan Intimidasi dengan kuis pilihan asertif.
+              </p>
+            </div>
+            <button id="nd-mb-runner-btn" class="nd-mb-btn" type="button">
+              MAIN MINI BOSS RUNNER ›
+            </button>
+          </div>
+          <div class="nd-mb-opt">
+            <div>
+              <div class="nd-mb-opt-tag">BONUS MINI BOSS 2 • KETIKAN &amp; EMOSI</div>
+              <div class="nd-mb-opt-title">Konfrontasi Reno</div>
+              <p class="nd-mb-opt-desc">
+                Hadapi 5 provokasi Reno secara tatap muka! Ketik respon asertif dengan kepala dingin dan jaga bar kestabilan emosi agar tidak terpancing.
+              </p>
+            </div>
+            <button id="nd-mb-reno-btn" class="nd-mb-btn nd-mb-btn--reno" type="button">
+              MAIN MINI BOSS KETIKAN ›
+            </button>
+          </div>
         </div>
-        <button id="nd-mb-start-btn" class="nd-mb-btn">
-          TANTANG MINI BOSS RUNNER ›
+        <button id="nd-mb-skip-btn" class="nd-mb-skip-btn" type="button">
+          Lewati &amp; Kembali ke Pilih Episode
         </button>
       </div>
     `;
@@ -1462,8 +1605,11 @@ export default class EpisodeEndingScene extends Phaser.Scene {
     document.body.appendChild(overlay);
     this._miniBossModalEl = overlay;
 
-    const startBtn = overlay.querySelector('#nd-mb-start-btn');
-    startBtn?.addEventListener('click', () => {
+    const runnerBtn = overlay.querySelector('#nd-mb-runner-btn');
+    const renoBtn = overlay.querySelector('#nd-mb-reno-btn');
+    const skipBtn = overlay.querySelector('#nd-mb-skip-btn');
+
+    runnerBtn?.addEventListener('click', () => {
       this._cleanupMiniBossModal();
       this.audioManager?.stopBGM?.();
       this.scene.start('RunnerScene', {
@@ -1472,6 +1618,22 @@ export default class EpisodeEndingScene extends Phaser.Scene {
         mode: 'runner',
         choices: this.choices || [],
       });
+    });
+
+    renoBtn?.addEventListener('click', () => {
+      this._cleanupMiniBossModal();
+      this.audioManager?.stopBGM?.();
+      this.scene.start('MiniBossScene', {
+        episodeId: 6,
+        isLastEpisode: true,
+        choices: this.choices || [],
+      });
+    });
+
+    skipBtn?.addEventListener('click', () => {
+      this._cleanupMiniBossModal();
+      this.audioManager?.stopBGM?.();
+      this.scene.start('EpisodeSelectScene');
     });
   }
 
@@ -1623,9 +1785,12 @@ export default class EpisodeEndingScene extends Phaser.Scene {
       () => {
         if (this.isLastEpisode || this.episodeId === 6) {
           completeEpisode(this.episodeId, this.choices, this.endingKey);
-          this._showFinalReportLandscape(() => {
-            this.scene.start('EpisodeSelectScene');
-          });
+          this._showFinalReportLandscape(
+            () => {
+              this._showMiniBossTransition();
+            },
+            { showBonusButton: true },
+          );
           return;
         }
         this._completeAndContinue();
@@ -1638,9 +1803,12 @@ export default class EpisodeEndingScene extends Phaser.Scene {
     completeEpisode(this.episodeId, this.choices, this.endingKey);
 
     if (this.isLastEpisode || this.episodeId === 6) {
-      this._showFinalReportLandscape(() => {
-        this.scene.start('EpisodeSelectScene');
-      });
+      this._showFinalReportLandscape(
+        () => {
+          this._showMiniBossTransition();
+        },
+        { showBonusButton: true },
+      );
     } else {
       this.scene.start('EpisodeIntroScene', {
         episodeId: this.episodeId + 1,
