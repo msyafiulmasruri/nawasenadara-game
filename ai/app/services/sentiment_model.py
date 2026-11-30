@@ -66,21 +66,41 @@ class SentimentModel:
                 "File model lokal tidak ditemukan di %s. Mengunduh dari Hugging Face Hub (rurisj/nawasena-indobert)...",
                 safetensors_file,
             )
-            downloaded_path = hf_hub_download(
-                repo_id="rurisj/nawasena-indobert",
-                filename="model.safetensors",
-            )
+            # Coba unduh secara publik (token=False) lebih dulu agar tidak gagal
+            # bila HF_TOKEN di environment Space (mis. Hugging Face Spaces) sudah expired.
+            try:
+                downloaded_path = hf_hub_download(
+                    repo_id="rurisj/nawasena-indobert",
+                    filename="model.safetensors",
+                    token=False,
+                )
+            except Exception:
+                logger.warning(
+                    "Unduhan publik tanpa token gagal; mencoba ulang memakai token environment...",
+                    exc_info=True,
+                )
+                downloaded_path = hf_hub_download(
+                    repo_id="rurisj/nawasena-indobert",
+                    filename="model.safetensors",
+                )
             shutil.copy(downloaded_path, safetensors_file)
             logger.info("Model berhasil diunduh ke %s!", safetensors_file)
 
         logger.info("Memuat tokenizer dari %s ...", self.model_dir)
-        self._tokenizer = AutoTokenizer.from_pretrained(self.model_dir)
+        self._tokenizer = AutoTokenizer.from_pretrained(
+            self.model_dir,
+            local_files_only=True,
+            token=False,
+        )
 
         logger.info(
             "Memuat model (konversi bobot PyTorch -> TensorFlow, from_pt=True) ..."
         )
         self._model = TFAutoModelForSequenceClassification.from_pretrained(
-            self.model_dir, from_pt=True
+            self.model_dir,
+            from_pt=True,
+            local_files_only=True,
+            token=False,
         )
 
         # id2label diambil dari config.json model itu sendiri (bukan
